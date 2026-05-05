@@ -1,0 +1,1019 @@
+import {
+  customPopularityScore,
+  genreMap,
+  getBecauseYouWatched,
+  getDetails,
+  getHomeCollections,
+  getPopularMovies,
+  getPopularTv,
+  getRecommendationsByFilters,
+  getSeasonAnime,
+  hasTmdbCredentials,
+  moodMap,
+  searchEverything,
+} from "./api.js?v=20260505-3";
+import { appConfig } from "./config.js";
+import {
+  ensureUserDocument,
+  formatFirebaseError,
+  getUserProfile,
+  initializeFirebase,
+  isFirebaseConfigured,
+  loginWithEmail,
+  logout,
+  observeAuth,
+  signUpWithEmail,
+} from "./firebase-service.js?v=20260505-3";
+import {
+  addToList,
+  clearLocalLists,
+  getEmptyLists,
+  isInList,
+  loadLocalLists,
+  mediaKey,
+  mergeLists,
+  persistLists,
+  removeFromList,
+  toggleList,
+} from "./storage.js?v=20260505-3";
+
+const state = {
+  route: "auth",
+  authMode: "login",
+  user: null,
+  profile: null,
+  lists: loadLocalLists(),
+  selectedMood: "Curious",
+  selectedGenre: "",
+  rating: 7,
+  time: "evening",
+  recommendationMediaType: "movie",
+  collections: {
+    trending: [],
+    movies: [],
+    tv: [],
+    anime: [],
+    recommendation: [],
+  },
+  detailsItem: null,
+  warnedAboutMissingTmdb: false,
+};
+
+const els = {};
+const THEME_STORAGE_KEY = "pickflix.theme";
+let scheduleRecommendationRefresh;
+
+document.addEventListener("DOMContentLoaded", () => {
+  cacheElements();
+  initializeFirebase();
+  setupUi();
+  renderShell();
+  renderSkeletons();
+  bindAuth();
+  loadInitialData();
+  scheduleRecommendationPlacementGuard();
+});
+
+function cacheElements() {
+  [
+    "hero",
+    "heroBackdrop",
+    "heroOverview",
+    "heroMeta",
+    "heroDetails",
+    "surpriseMe",
+    "searchInput",
+    "searchButton",
+    "suggestions",
+    "searchResultsSection",
+    "searchResults",
+    "moodChips",
+    "genreChips",
+    "ratingFilter",
+    "ratingOutput",
+    "timeFilter",
+    "applyFilters",
+    "recommendationTitle",
+    "trendingRail",
+    "recommendationRail",
+    "movieRail",
+    "tvRail",
+    "animeRail",
+    "becauseRail",
+    "continueRail",
+    "watchLaterRail",
+    "favoritesRail",
+    "moviesGrid",
+    "tvGrid",
+    "animeGrid",
+    "recoBlock",
+    "detailsPage",
+    "dashboardName",
+    "historyCount",
+    "favoriteCount",
+    "watchLaterCount",
+    "authAction",
+    "themeToggle",
+    "authForm",
+    "authSubmit",
+    "authPosterWall",
+    "displayName",
+    "email",
+    "password",
+    "firebaseStatus",
+    "profileName",
+    "profileEmail",
+    "friendCode",
+    "profileSubtitle",
+    "copyFriendCode",
+    "safeModeToggle",
+    "clearLocalData",
+    "toast",
+    "userAvatar",
+    "userAvatarContainer",
+  ].forEach((id) => {
+    els[id] = document.getElementById(id);
+  });
+}
+
+function setupUi() {
+  scheduleRecommendationRefresh = debounce(() => refreshRecommendations(), 350);
+
+  window.addEventListener("hashchange", () => navigateFromHash());
+
+  document.querySelectorAll("[data-route]").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigate(event.currentTarget.dataset.route);
+    });
+  });
+
+  els.authAction.addEventListener("click", async () => {
+    if (state.user) {
+      await logout();
+      showToast("Signed out. Your local lists are still here.");
+    } else {
+      navigate("auth");
+    }
+  });
+
+  els.userAvatar.addEventListener("click", async () => {
+    if (state.user) {
+      navigate("profile");
+    }
+  });
+
+  loadTheme();
+  els.themeToggle.addEventListener("click", () => {
+    const nextTheme = document.body.classList.contains("light") ? "dark" : "light";
+    applyTheme(nextTheme);
+  });
+
+  els.surpriseMe.addEventListener("click", () => {
+    const item = randomMedia([
+      ...state.collections.trending,
+      ...state.collections.movies,
+      ...state.collections.tv,
+      ...state.collections.anime,
+    ]);
+    if (item) openDetails(item);
+  });
+
+  els.heroDetails.addEventListener("click", () => {
+    const item = state.collections.trending[0] || state.collections.movies[0] || state.collections.anime[0];
+    if (item) openDetails(item);
+  });
+
+  els.searchButton.addEventListener("click", () => runSearch(els.searchInput.value));
+  els.searchInput.addEventListener(
+    "input",
+    debounce(async (event) => {
+      const query = event.target.value.trim();
+      if (query.length < 2) {
+        renderSuggestions([]);
+        return;
+      }
+      try {
+        renderSuggestions((await searchEverything(query)).slice(0, 6));
+      } catch (error) {
+        renderSuggestions([]);
+      }
+    }, 260)
+  );
+  els.searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") runSearch(els.searchInput.value);
+    if (event.key === "Escape") renderSuggestions([]);
+  });
+
+  els.ratingFilter.addEventListener("input", (event) => {
+    state.rating = Number(event.target.value);
+    const label = `${state.rating.toFixed(1)}+`;
+    els.ratingOutput.value = label;
+    els.ratingOutput.textContent = label;
+    scheduleRecommendationRefresh?.();
+  });
+
+  els.timeFilter.addEventListener("change", (event) => {
+    state.time = event.target.value;
+    scheduleRecommendationRefresh?.();
+  });
+
+  els.applyFilters.addEventListener("click", refreshRecommendations);
+  document.querySelectorAll("[data-refresh]").forEach((button) => {
+    button.addEventListener("click", loadTrending);
+  });
+
+  els.copyFriendCode.addEventListener("click", async () => {
+    const code = els.friendCode.textContent;
+    await navigator.clipboard?.writeText(code);
+    showToast(`Friend code copied: ${code}`);
+  });
+
+  els.clearLocalData.addEventListener("click", () => {
+    clearLocalLists();
+    state.lists = getEmptyLists();
+    renderPersonalSections();
+    showToast("Local PickFlix lists cleared.");
+  });
+
+  els.safeModeToggle.checked = Boolean(appConfig.safeMode);
+  els.safeModeToggle.addEventListener("change", async (event) => {
+    appConfig.safeMode = event.target.checked;
+    showToast(appConfig.safeMode ? "Strict safety filter enabled." : "Strict safety filter relaxed.");
+    renderSkeletons();
+    await loadInitialData();
+    renderPersonalSections();
+  });
+
+  createChips();
+  navigateFromHash();
+}
+
+function bindAuth() {
+  els.authForm.classList.add("signup-hidden");
+  updateFirebaseStatus();
+
+  document.querySelectorAll("[data-auth-mode]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.authMode = button.dataset.authMode;
+      document.querySelectorAll("[data-auth-mode]").forEach((tab) => tab.classList.toggle("active", tab === button));
+      els.authForm.classList.toggle("signup-hidden", state.authMode === "login");
+      els.authSubmit.textContent = state.authMode === "login" ? "Login" : "Create account";
+      els.password.autocomplete = state.authMode === "login" ? "current-password" : "new-password";
+    });
+  });
+
+  els.authForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!isFirebaseConfigured()) {
+      showToast("Add Firebase keys in js/config.js to enable login and signup.");
+      return;
+    }
+
+    const payload = {
+      email: els.email.value.trim(),
+      password: els.password.value,
+      displayName: els.displayName.value.trim(),
+    };
+
+    try {
+      els.authSubmit.disabled = true;
+      els.authSubmit.textContent = state.authMode === "login" ? "Logging in..." : "Creating...";
+      if (state.authMode === "login") {
+        await loginWithEmail(payload);
+      } else {
+        await signUpWithEmail(payload);
+      }
+      els.authForm.reset();
+      navigate("dashboard");
+      showToast("You are in. PickFlix is ready.");
+    } catch (error) {
+      const message = formatFirebaseError(error);
+      els.firebaseStatus.textContent = message;
+      showToast(message);
+    } finally {
+      els.authSubmit.disabled = false;
+      els.authSubmit.textContent = state.authMode === "login" ? "Login" : "Create account";
+    }
+  });
+
+  observeAuth((user) => {
+    state.user = user;
+    if (!user) {
+      state.profile = null;
+      state.lists = loadLocalLists();
+      if (state.route !== "auth") navigate("auth");
+      renderShell();
+      renderPersonalSections();
+      placeRecommendationBlock();
+      return;
+    }
+
+    if (state.route === "auth") navigate("home");
+    renderShell();
+    renderPersonalSections();
+    placeRecommendationBlock();
+    syncAuthProfile(user);
+  });
+}
+
+async function syncAuthProfile(user) {
+  const currentUid = user?.uid;
+  const profile = (await ensureUserDocument(user)) || (await getUserProfile(user.uid));
+  if (state.user?.uid !== currentUid) return;
+
+  state.profile = profile;
+  state.lists = mergeLists(state.lists, profile?.lists);
+  await persistLists({ uid: user.uid, lists: state.lists });
+
+  renderShell();
+  renderPersonalSections();
+}
+
+async function loadInitialData() {
+  try {
+    const data = await getHomeCollections();
+    const { recommendation, ...collections } = data;
+    state.collections = {
+      ...state.collections,
+      ...collections,
+      ...(state.recommendationMediaType === "movie" ? { recommendation } : {}),
+    };
+    renderAuthPosterWall([
+      ...state.collections.movies,
+      ...state.collections.tv,
+      ...state.collections.anime,
+      ...state.collections.trending,
+    ]);
+    renderHomeCollections();
+    renderHero(data.trending[0] || data.movies[0] || data.anime[0]);
+    await loadCatalogPages();
+    await loadBecauseYouWatched();
+  } catch (error) {
+    renderHomeCollections();
+    showToast(error.message);
+  } finally {
+    placeRecommendationBlock();
+  }
+}
+
+async function loadCatalogPages() {
+  const [movies, tv, anime] = await Promise.all([
+    hasTmdbCredentials() ? getPopularMovies() : Promise.resolve([]),
+    hasTmdbCredentials() ? getPopularTv() : Promise.resolve([]),
+    getSeasonAnime(),
+  ]);
+  renderGrid(els.moviesGrid, movies, tmdbEmptyMessage("load live movie charts"));
+  renderGrid(els.tvGrid, tv, tmdbEmptyMessage("load live TV charts"));
+  renderGrid(els.animeGrid, anime, "Seasonal anime could not be loaded right now.");
+}
+
+async function loadTrending() {
+  renderSkeletonRail(els.trendingRail, 8);
+  try {
+    state.collections.trending = await getTrending();
+    renderRail(els.trendingRail, state.collections.trending, "Add a TMDB key to load trending titles.");
+    renderHero(state.collections.trending[0]);
+  } catch (error) {
+    renderRail(els.trendingRail, [], error.message);
+  }
+}
+
+async function refreshRecommendations() {
+  const mediaType = recommendationMediaTypeForRoute();
+  state.recommendationMediaType = mediaType;
+  renderSkeletonRail(els.recommendationRail, 8);
+  try {
+    const recommendations = await getRecommendationsByFilters({
+      mood: state.selectedMood,
+      genre: state.selectedGenre,
+      rating: state.rating,
+      time: state.time,
+      mediaType,
+    });
+    if (mediaType !== state.recommendationMediaType) return;
+    state.collections.recommendation = recommendations;
+    const filterName = state.selectedGenre || moodMap[state.selectedMood]?.label || "fresh picks";
+    els.recommendationTitle.textContent = `For ${filterName} ${recommendationTypeLabel(mediaType).toLowerCase()}`;
+    const emptyMessage =
+      mediaType === "anime"
+        ? recommendationEmptyMessage(mediaType)
+        : hasTmdbCredentials()
+          ? recommendationEmptyMessage(mediaType)
+          : tmdbEmptyMessage(`generate ${recommendationTypeLabel(mediaType).toLowerCase()} recommendations`);
+    renderRail(
+      els.recommendationRail,
+      state.collections.recommendation,
+      emptyMessage
+    );
+  } catch (error) {
+    renderRail(els.recommendationRail, [], error.message);
+  }
+}
+
+async function runSearch(query) {
+  const trimmed = query.trim();
+  if (!trimmed) return;
+  renderSuggestions([]);
+  els.searchResultsSection.hidden = false;
+  renderSkeletonRail(els.searchResults, 6);
+
+  try {
+    const results = await searchEverything(trimmed);
+    renderRail(els.searchResults, results, "No safe results found for that search.");
+  } catch (error) {
+    renderRail(els.searchResults, [], error.message);
+  }
+}
+
+async function openDetails(item) {
+  state.detailsItem = item;
+  state.lists = addToList(state.lists, "history", item);
+  state.lists = addToList(state.lists, "continueWatching", item);
+  renderPersonalSections();
+  navigate("details");
+  void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
+    console.warn("PickFlix list sync failed.", error);
+  });
+
+  els.detailsPage.innerHTML = `
+    <section class="details-hero">
+      <div class="details-backdrop" style="${item.backdrop ? `background-image: url('${escapeAttribute(item.backdrop)}')` : ""}"></div>
+      <div class="details-copy">
+        <p class="eyebrow">${labelFor(item)}</p>
+        <h1>${escapeHtml(item.title)}</h1>
+        <div class="details-meta">
+          <span>${escapeHtml(String(item.releaseYear || "TBA"))}</span>
+          <span>${formatRating(item.voteAverage)}</span>
+          <span>Pick score ${customPopularityScore(item)}</span>
+        </div>
+        <p>${escapeHtml(item.overview || "Loading details...")}</p>
+      </div>
+    </section>
+    <section class="details-body">
+      <article class="details-card">
+        <p class="section-kicker">Details</p>
+        <h2>Loading the finer points</h2>
+      </article>
+    </section>
+  `;
+
+  try {
+    const details = await getDetails(item);
+    renderDetails(details || item);
+  } catch (error) {
+    showToast(error.message);
+    renderDetails(item);
+  }
+}
+
+function renderDetails(item) {
+  const trailer = item.trailer?.key;
+  const trailerEmbedUrl = trailer ? buildYouTubeEmbedUrl(trailer) : "";
+  const genres = item.genres?.length ? item.genres.join(", ") : labelFor(item);
+  els.detailsPage.innerHTML = `
+    <section class="details-hero">
+      <div class="details-backdrop" style="${item.backdrop ? `background-image: url('${escapeAttribute(item.backdrop)}')` : ""}"></div>
+      <div class="details-copy">
+        <p class="eyebrow">${labelFor(item)}</p>
+        <h1>${escapeHtml(item.title)}</h1>
+        <div class="details-meta">
+          <span>${escapeHtml(String(item.releaseYear || "TBA"))}</span>
+          <span>${formatRating(item.voteAverage)}</span>
+          <span>${escapeHtml(genres)}</span>
+          <span>Pick score ${customPopularityScore(item)}</span>
+        </div>
+        <p>${escapeHtml(item.overview || "No overview available.")}</p>
+        <div class="hero-actions">
+          <button class="primary-button" type="button" data-action="favorite" data-key="${mediaKey(item)}">
+            ${isInList(state.lists, "favorites", item) ? "Favorited" : "Favorite"}
+          </button>
+          <button class="secondary-button" type="button" data-action="watchLater" data-key="${mediaKey(item)}">
+            ${isInList(state.lists, "watchLater", item) ? "Saved for later" : "Watch later"}
+          </button>
+          <button class="secondary-button" type="button" data-action="finish" data-key="${mediaKey(item)}">
+            Mark watched
+          </button>
+        </div>
+      </div>
+    </section>
+    <section class="details-body">
+      <article class="details-card">
+        <p class="section-kicker">Trailer</p>
+        ${
+          trailer
+            ? `<iframe
+                class="trailer-frame"
+                loading="lazy"
+                allowfullscreen
+                referrerpolicy="origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                src="${escapeAttribute(trailerEmbedUrl)}"
+                title="${escapeAttribute(item.title)} trailer"
+              ></iframe>
+              <p class="form-note">If the embedded player asks for sign-in or fails to load, open the trailer on YouTube.</p>
+              <a class="text-button" target="_blank" rel="noreferrer noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(
+                trailer
+              )}">Watch on YouTube</a>`
+            : `<div class="empty-state">No trailer is available from the public API for this title.</div>`
+        }
+      </article>
+      <article class="details-card">
+        <p class="section-kicker">Scorecard</p>
+        <h2>${formatRating(item.voteAverage)}</h2>
+        <p class="form-note">Pick score ${customPopularityScore(item)} combines public popularity, rating, and vote volume.</p>
+      </article>
+      <article class="details-card">
+        <p class="section-kicker">Share</p>
+        <h2>${state.profile?.friendCode || "PFX-GUEST"}</h2>
+        <p class="form-note">Use your friend code to share recommendations with another PickFlix user.</p>
+      </article>
+    </section>
+    ${
+      item.recommendations?.length
+        ? `<section class="rail-section"><div class="section-heading"><div><p class="section-kicker">More like this</p><h2>Recommended next</h2></div></div><div class="rail" id="detailsRecommendations"></div></section>`
+        : ""
+    }
+  `;
+
+  wireDetailsActions(item);
+  if (item.recommendations?.length) {
+    renderRail(document.getElementById("detailsRecommendations"), item.recommendations, "");
+  }
+}
+
+function wireDetailsActions(item) {
+  els.detailsPage.querySelectorAll("[data-action]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const action = button.dataset.action;
+      if (action === "favorite") {
+        state.lists = toggleList(state.lists, "favorites", item);
+      }
+      if (action === "watchLater") {
+        state.lists = toggleList(state.lists, "watchLater", item);
+      }
+      if (action === "finish") {
+        state.lists = addToList(state.lists, "history", item);
+        state.lists = removeFromList(state.lists, "continueWatching", item);
+      }
+      renderPersonalSections();
+      renderDetails(item);
+      void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
+        console.warn("PickFlix list sync failed.", error);
+      });
+    });
+  });
+}
+
+function renderHomeCollections() {
+  renderRail(els.trendingRail, state.collections.trending, tmdbEmptyMessage("load live trending movies and series"));
+  if (state.recommendationMediaType === "movie") {
+    const recommendationEmpty = hasTmdbCredentials()
+      ? recommendationEmptyMessage("movie")
+      : tmdbEmptyMessage("generate movie recommendations");
+    renderRail(els.recommendationRail, state.collections.recommendation, recommendationEmpty);
+  }
+  renderRail(els.movieRail, state.collections.movies, tmdbEmptyMessage("load popular movies"));
+  renderRail(els.tvRail, state.collections.tv, tmdbEmptyMessage("load popular TV series"));
+  renderRail(els.animeRail, state.collections.anime, "Anime could not be loaded right now.");
+}
+
+function renderAuthPosterWall(items = []) {
+  if (!els.authPosterWall) return;
+  const posters = [];
+  const seen = new Set();
+  items.forEach((item) => {
+    if (!item?.poster || seen.has(mediaKey(item)) || posters.length >= 6) return;
+    seen.add(mediaKey(item));
+    posters.push(item);
+  });
+  if (!posters.length) return;
+
+  els.authPosterWall.innerHTML = posters
+    .map(
+      (item) => `
+        <article class="auth-poster">
+          <img src="${escapeAttribute(item.poster)}" alt="" loading="lazy" />
+        </article>`
+    )
+    .join("");
+}
+
+function renderHero(item) {
+  if (!item) return;
+  document.getElementById("homeTitle").textContent = item.title;
+  els.heroOverview.textContent = item.overview || "A PickFlix recommendation worth opening.";
+  els.heroMeta.innerHTML = `
+    <span>${labelFor(item)}</span>
+    <span>${escapeHtml(String(item.releaseYear || "TBA"))}</span>
+    <span>${formatRating(item.voteAverage)}</span>
+    <span>Pick score ${customPopularityScore(item)}</span>
+  `;
+  if (item.backdrop) {
+    els.heroBackdrop.style.backgroundImage = `url("${item.backdrop}")`;
+  }
+}
+
+function renderPersonalSections() {
+  els.dashboardName.textContent = state.profile?.displayName || state.user?.displayName || "viewer";
+  els.historyCount.textContent = String(state.lists.history.length);
+  els.favoriteCount.textContent = String(state.lists.favorites.length);
+  els.watchLaterCount.textContent = String(state.lists.watchLater.length);
+  els.profileName.textContent = state.profile?.displayName || state.user?.displayName || "Guest Viewer";
+  els.profileEmail.textContent = state.user?.email || "Not signed in";
+  els.friendCode.textContent = state.profile?.friendCode || "PFX-GUEST";
+  els.profileSubtitle.textContent = state.user
+    ? state.profile?.syncWarning || "Firebase sync is active for this browser session."
+    : "Guest mode stores lists in this browser. Firebase sync starts after login.";
+
+  renderRail(els.continueRail, state.lists.continueWatching, "Open a title to start a continue watching row.");
+  renderRail(els.watchLaterRail, state.lists.watchLater, "Save movies, series, or anime here.");
+  renderRail(els.favoritesRail, state.lists.favorites, "Favorite titles to shape your taste profile.");
+  loadBecauseYouWatched();
+}
+
+async function loadBecauseYouWatched() {
+  const seed = state.lists.history.find((item) => item.source === "tmdb");
+  if (!seed) {
+    renderRail(els.becauseRail, [], "Watch a TMDB movie or show to unlock this row.");
+    return;
+  }
+  renderSkeletonRail(els.becauseRail, 6);
+  try {
+    const recommendations = await getBecauseYouWatched(seed);
+    renderRail(els.becauseRail, recommendations, "No recommendations found from that watch yet.");
+  } catch (error) {
+    renderRail(els.becauseRail, [], error.message);
+  }
+}
+
+function renderGrid(container, items, emptyMessage) {
+  if (!items?.length) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage)}</div>`;
+    return;
+  }
+  container.innerHTML = items.map(cardTemplate).join("");
+  wireCards(container, items);
+}
+
+function renderRail(container, items, emptyMessage) {
+  if (!container) return;
+  if (!items?.length) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage || "Nothing to show yet.")}</div>`;
+    return;
+  }
+  container.innerHTML = items.map(cardTemplate).join("");
+  wireCards(container, items);
+}
+
+function wireCards(container, items) {
+  container.querySelectorAll(".media-card").forEach((card) => {
+    const item = items.find((entry) => mediaKey(entry) === card.dataset.key);
+    if (!item) return;
+    const openButton = card.querySelector("[data-open]");
+    if (openButton) {
+      openButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openDetails(item);
+      });
+    }
+    card.addEventListener("click", () => openDetails(item));
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.addEventListener("keydown", (event) => {
+      if (event.target !== card) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDetails(item);
+      }
+    });
+    card.querySelectorAll("[data-list]").forEach((button) => {
+      button.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        const list = button.dataset.list;
+        state.lists = toggleList(state.lists, list, item);
+        renderPersonalSections();
+        renderHomeCollections();
+        showToast(isInList(state.lists, list, item) ? `Added to ${listLabel(list)}.` : `Removed from ${listLabel(list)}.`);
+        void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
+          console.warn("PickFlix list sync failed.", error);
+        });
+      });
+    });
+  });
+}
+
+function cardTemplate(item) {
+  const key = mediaKey(item);
+  const title = escapeHtml(item.title);
+  const poster = item.poster
+    ? `<img src="${escapeAttribute(item.poster)}" alt="${title} poster" loading="lazy" />`
+    : "";
+  return `
+    <article class="media-card" data-key="${key}">
+      <button type="button" data-open aria-label="Open ${title}">
+        <div class="poster">
+          ${poster}
+          <span class="poster-badge">${escapeHtml(labelFor(item))}</span>
+          <span class="score-pill">${formatRating(item.voteAverage)}</span>
+        </div>
+      </button>
+      <div class="card-copy">
+        <h3>${title}</h3>
+        <p>${escapeHtml(item.overview || "No overview available.")}</p>
+        <div class="card-actions" aria-label="Save actions for ${title}">
+          <button type="button" data-list="favorites" class="${isInList(state.lists, "favorites", item) ? "active" : ""}" title="Favorite" aria-label="Favorite ${title}">♥</button>
+          <button type="button" data-list="watchLater" class="${isInList(state.lists, "watchLater", item) ? "active" : ""}" title="Watch later" aria-label="Watch later ${title}">+</button>
+          <button type="button" data-list="continueWatching" class="${isInList(state.lists, "continueWatching", item) ? "active" : ""}" title="Continue watching" aria-label="Continue watching ${title}">▶</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function createChips() {
+  els.moodChips.innerHTML = Object.keys(moodMap)
+    .map((mood) => `<button class="chip ${mood === state.selectedMood ? "active" : ""}" type="button" data-mood="${mood}">${mood}</button>`)
+    .join("");
+  els.genreChips.innerHTML = [
+    `<button class="chip active" type="button" data-genre="">All genres</button>`,
+    ...Object.keys(genreMap).map((genre) => `<button class="chip" type="button" data-genre="${genre}">${genre}</button>`),
+  ].join("");
+
+  els.moodChips.querySelectorAll("[data-mood]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.selectedMood = chip.dataset.mood;
+      els.moodChips.querySelectorAll(".chip").forEach((entry) => entry.classList.toggle("active", entry === chip));
+      scheduleRecommendationRefresh?.();
+    });
+  });
+
+  els.genreChips.querySelectorAll("[data-genre]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.selectedGenre = chip.dataset.genre;
+      els.genreChips.querySelectorAll(".chip").forEach((entry) => entry.classList.toggle("active", entry === chip));
+      scheduleRecommendationRefresh?.();
+    });
+  });
+}
+
+function renderSuggestions(items) {
+  if (!items.length) {
+    els.suggestions.classList.remove("active");
+    els.suggestions.innerHTML = "";
+    return;
+  }
+  els.suggestions.innerHTML = items
+    .map(
+      (item) => `
+      <button class="suggestion-button" type="button" data-key="${mediaKey(item)}">
+        ${escapeHtml(item.title)}
+        <span>${escapeHtml(labelFor(item))}</span>
+      </button>`
+    )
+    .join("");
+  els.suggestions.classList.add("active");
+  els.suggestions.querySelectorAll("button").forEach((button) => {
+    const item = items.find((entry) => mediaKey(entry) === button.dataset.key);
+    button.addEventListener("click", () => {
+      els.searchInput.value = item.title;
+      renderSuggestions([]);
+      openDetails(item);
+    });
+  });
+}
+
+function renderSkeletons() {
+  [
+    els.trendingRail,
+    els.recommendationRail,
+    els.movieRail,
+    els.tvRail,
+    els.animeRail,
+    els.becauseRail,
+    els.continueRail,
+    els.watchLaterRail,
+    els.favoritesRail,
+  ].forEach((rail) => renderSkeletonRail(rail, 8));
+}
+
+function renderSkeletonRail(container, count = 6) {
+  const template = document.getElementById("skeletonTemplate");
+  container.innerHTML = "";
+  for (let index = 0; index < count; index += 1) {
+    container.append(template.content.cloneNode(true));
+  }
+}
+
+function navigateFromHash() {
+  const route = window.location.hash.replace("#", "") || "auth";
+  navigate(route, false);
+}
+
+function navigate(route, updateHash = true) {
+  let normalized = document.querySelector(`[data-page="${route}"]`) ? route : "home";
+  if (!state.user && normalized !== "auth") normalized = "auth";
+  if (normalized === "details" && !state.detailsItem) {
+    navigate("home", updateHash);
+    return;
+  }
+  state.route = normalized;
+  document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.dataset.page === normalized));
+  document.querySelectorAll("[data-route]").forEach((link) => link.classList.toggle("active", link.dataset.route === normalized));
+  placeRecommendationBlock();
+  syncRecommendationMediaType(normalized);
+  if (updateHash) window.location.hash = normalized;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderShell() {
+  if (state.user) {
+    els.authAction.style.display = "none";
+    els.userAvatarContainer.style.display = "flex";
+    const displayName = state.profile?.displayName || state.user?.displayName || state.user?.email?.split("@")[0] || "User";
+    const initials = displayName
+      .split(" ")
+      .slice(0, 2)
+      .map(n => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+    els.userAvatar.textContent = initials;
+    els.userAvatar.title = `${displayName} - View profile`;
+  } else {
+    els.authAction.style.display = "block";
+    els.userAvatarContainer.style.display = "none";
+  }
+  updateFirebaseStatus();
+  renderPersonalSections();
+}
+
+function placeRecommendationBlock() {
+  if (!els.recoBlock) return;
+  const allowedRoutes = ["home", "movies", "tv", "anime"];
+  const activePage = document.querySelector(".page.active");
+  const activeRoute = activePage?.dataset.page || "home";
+  const targetRoute = allowedRoutes.includes(activeRoute) ? activeRoute : "home";
+  const host = document.querySelector(`[data-reco-host="${targetRoute}"]`);
+  if (!host || els.recoBlock.parentElement === host) return;
+  host.appendChild(els.recoBlock);
+}
+
+function scheduleRecommendationPlacementGuard() {
+  // Guard against timing races from async renders or hot-reload/cached scripts.
+  [0, 120, 500, 1200].forEach((delay) => {
+    setTimeout(() => placeRecommendationBlock(), delay);
+  });
+}
+
+function updateFirebaseStatus() {
+  const firebaseReady = isFirebaseConfigured();
+  const tmdbReady = hasTmdbCredentials();
+  els.firebaseStatus.textContent = state.profile?.syncWarning
+    ? state.profile.syncWarning
+    : firebaseReady
+    ? "Firebase is configured. Authentication and Firestore sync are ready."
+    : "Firebase keys are placeholders. Edit js/config.js to enable authentication.";
+  if (!tmdbReady) {
+    if (!state.warnedAboutMissingTmdb) {
+      showToast("TMDB key missing: anime loads live, movies and TV wait for js/config.js.");
+      state.warnedAboutMissingTmdb = true;
+    }
+  }
+}
+
+function tmdbEmptyMessage(action) {
+  return hasTmdbCredentials()
+    ? `TMDB is configured, but PickFlix could not ${action}. Check the browser console or TMDB network access.`
+    : `Add a TMDB key in js/config.js to ${action}.`;
+}
+
+function recommendationEmptyMessage(mediaType = state.recommendationMediaType) {
+  const ratingLabel = `${Number(state.rating || 0).toFixed(1)}+`;
+  const timeLabel =
+    {
+      quick: "Quick watch",
+      evening: "Evening feature",
+      weekend: "Weekend binge",
+    }[state.time] || "this time window";
+  const filterLabel = state.selectedGenre || state.selectedMood || "these filters";
+  return `No ${recommendationTypeLabel(mediaType).toLowerCase()} recommendations for ${filterLabel} at ${ratingLabel} (${timeLabel}). Try lowering the rating or changing the time window.`;
+}
+
+function syncRecommendationMediaType(route = state.route) {
+  const mediaType = recommendationMediaTypeForRoute(route);
+  if (mediaType === state.recommendationMediaType) return;
+  state.recommendationMediaType = mediaType;
+  if (["home", "movies", "tv", "anime"].includes(route)) {
+    refreshRecommendations();
+  }
+}
+
+function recommendationMediaTypeForRoute(route = state.route) {
+  if (route === "anime") return "anime";
+  if (route === "tv") return "tv";
+  return "movie";
+}
+
+function recommendationTypeLabel(mediaType) {
+  return {
+    movie: "Movie",
+    tv: "Series",
+    anime: "Anime",
+  }[mediaType] || "Pick";
+}
+
+function labelFor(item) {
+  const labels = {
+    movie: "Movie",
+    tv: "Series",
+    anime: "Anime",
+  };
+  return labels[item.mediaType] || "Pick";
+}
+
+function formatRating(value) {
+  const rating = Number(value || 0);
+  return rating ? `${rating.toFixed(1)}★` : "New";
+}
+
+function applyTheme(theme, persist = true) {
+  const normalized = theme === "light" ? "light" : "dark";
+  document.body.classList.toggle("light", normalized === "light");
+  if (els.themeToggle) {
+    els.themeToggle.setAttribute("aria-pressed", String(normalized === "light"));
+    els.themeToggle.setAttribute("title", normalized === "light" ? "Switch to dark mode" : "Switch to light mode");
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }
+}
+
+function loadTheme() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    stored = null;
+  }
+  applyTheme(stored === "light" ? "light" : "dark", false);
+}
+
+function buildYouTubeEmbedUrl(videoKey) {
+  const params = new URLSearchParams({
+    rel: "0",
+    modestbranding: "1",
+    playsinline: "1",
+  });
+  const origin = window.location.origin;
+  if (origin && origin !== "null") {
+    params.set("origin", origin);
+  }
+  return `https://www.youtube.com/embed/${encodeURIComponent(videoKey)}?${params.toString()}`;
+}
+
+function listLabel(list) {
+  return {
+    favorites: "favorites",
+    watchLater: "watch later",
+    continueWatching: "continue watching",
+  }[list] || list;
+}
+
+function randomMedia(items) {
+  const usable = items.filter(Boolean);
+  return usable[Math.floor(Math.random() * usable.length)];
+}
+
+function showToast(message) {
+  if (!message) return;
+  els.toast.textContent = message;
+  els.toast.classList.add("active");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => els.toast.classList.remove("active"), 3400);
+}
+
+function debounce(fn, wait) {
+  let timeout;
+  return (...args) => {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => fn(...args), wait);
+  };
+}
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function escapeAttribute(value = "") {
+  return escapeHtml(value).replaceAll("`", "&#096;");
+}

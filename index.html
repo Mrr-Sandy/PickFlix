@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="PickFlix recommends movies, TV series, and anime from TMDB and Jikan with personalized watch lists."
+    />
+    <title>PickFlix | Movie, TV, and Anime Recommendations</title>
+    <link rel="preconnect" href="https://image.tmdb.org" />
+    <link rel="preconnect" href="https://api.themoviedb.org" />
+    <link rel="preconnect" href="https://api.jikan.moe" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="./css/styles.css?v=20260505-2" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="app-header">
+      <a class="brand" href="#home" aria-label="PickFlix home">
+        <span class="brand-mark">P</span>
+        <span>PickFlix</span>
+      </a>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a class="nav-link" href="#home" data-route="home">Home</a>
+        <a class="nav-link" href="#dashboard" data-route="dashboard">Dashboard</a>
+        <a class="nav-link" href="#movies" data-route="movies">Movies</a>
+        <a class="nav-link" href="#tv" data-route="tv">Series</a>
+        <a class="nav-link" href="#anime" data-route="anime">Anime</a>
+        <a class="nav-link" href="#profile" data-route="profile">Profile</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-button" id="themeToggle" type="button" aria-label="Toggle dim mode" title="Toggle dim mode">
+          <span aria-hidden="true">◐</span>
+        </button>
+        <button class="ghost-button" id="authAction" type="button" style="display: none;">Login</button>
+        <div class="user-avatar-container" id="userAvatarContainer" style="display: none;">
+          <div class="user-avatar" id="userAvatar" title="View profile"></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page" id="homePage" data-page="home" aria-labelledby="homeTitle">
+        <section class="hero" id="hero">
+          <div class="hero-backdrop" id="heroBackdrop" aria-hidden="true"></div>
+          <div class="hero-content">
+            <p class="eyebrow">Today on PickFlix</p>
+            <h1 id="homeTitle">Find the right story for tonight.</h1>
+            <p id="heroOverview">
+              Search across movies, shows, and anime, then keep a list that learns from your taste.
+            </p>
+            <div class="hero-meta" id="heroMeta">
+              <span>Live recommendations</span>
+              <span>Adult-safe filters</span>
+              <span>Trailer previews</span>
+            </div>
+            <div class="hero-actions">
+              <button class="primary-button" id="heroDetails" type="button">View Pick</button>
+              <button class="secondary-button" id="surpriseMe" type="button">Surprise Me</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="search-panel glass-panel" aria-label="Search">
+          <div class="search-box">
+            <label for="searchInput">Search movies, series, anime</label>
+            <input
+              id="searchInput"
+              type="search"
+              autocomplete="off"
+              placeholder="Try Dune, Shogun, Jujutsu Kaisen..."
+            />
+            <div class="suggestions" id="suggestions" role="listbox" aria-label="Search suggestions"></div>
+          </div>
+          <button class="primary-button compact" id="searchButton" type="button">Search</button>
+        </section>
+
+        <section class="rail-section" id="searchResultsSection" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Search</p>
+              <h2>Smart suggestions</h2>
+            </div>
+          </div>
+          <div class="rail" id="searchResults"></div>
+        </section>
+
+        <div class="reco-host" data-reco-host="home">
+          <section class="reco-block" id="recoBlock">
+            <section class="control-band" aria-label="Recommendation controls">
+              <div>
+                <p class="section-kicker">Mood</p>
+                <div class="chip-row" id="moodChips"></div>
+              </div>
+              <div>
+                <p class="section-kicker">Genre</p>
+                <div class="chip-row" id="genreChips"></div>
+              </div>
+              <div class="filter-grid">
+                <label class="filter-card">
+                  <span>Minimum rating</span>
+                  <input id="ratingFilter" type="range" min="0" max="9" value="7" step="0.5" />
+                  <output id="ratingOutput">7.0+</output>
+                </label>
+                <label class="filter-card">
+                  <span>Tonight's window</span>
+                  <select id="timeFilter">
+                    <option value="quick">Quick watch</option>
+                    <option value="evening" selected>Evening feature</option>
+                    <option value="weekend">Weekend binge</option>
+                  </select>
+                </label>
+              </div>
+              <div class="filter-actions">
+                <button class="primary-button compact" type="button" id="applyFilters">Apply filters</button>
+              </div>
+            </section>
+
+            <section class="rail-section">
+              <div class="section-heading">
+                <div>
+                  <p class="section-kicker">Taste engine</p>
+                  <h2 id="recommendationTitle">Because it is evening</h2>
+                </div>
+              </div>
+              <div class="rail" id="recommendationRail"></div>
+            </section>
+          </section>
+        </div>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Live charts</p>
+              <h2>Trending now</h2>
+            </div>
+            <button class="text-button" type="button" data-refresh="trending">Refresh</button>
+          </div>
+          <div class="rail" id="trendingRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Cinema</p>
+              <h2>Popular movies</h2>
+            </div>
+          </div>
+          <div class="rail" id="movieRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Episodes</p>
+              <h2>Series worth starting</h2>
+            </div>
+          </div>
+          <div class="rail" id="tvRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Anime</p>
+              <h2>Top anime</h2>
+            </div>
+          </div>
+          <div class="rail" id="animeRail"></div>
+        </section>
+      </section>
+
+      <section class="page" id="dashboardPage" data-page="dashboard" aria-labelledby="dashboardTitle">
+        <section class="page-hero compact-hero">
+          <div>
+            <p class="eyebrow">Personal dashboard</p>
+            <h1 id="dashboardTitle">Welcome back, <span id="dashboardName">viewer</span>.</h1>
+            <p>Your watch patterns shape smarter recommendations across movies, series, and anime.</p>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span id="historyCount">0</span>
+              <small>Watched</small>
+            </div>
+            <div class="stat-card">
+              <span id="favoriteCount">0</span>
+              <small>Favorites</small>
+            </div>
+            <div class="stat-card">
+              <span id="watchLaterCount">0</span>
+              <small>Later</small>
+            </div>
+          </div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">History aware</p>
+              <h2>Because you watched</h2>
+            </div>
+          </div>
+          <div class="rail" id="becauseRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Resume</p>
+              <h2>Continue watching</h2>
+            </div>
+          </div>
+          <div class="rail" id="continueRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Saved</p>
+              <h2>Watch later</h2>
+            </div>
+          </div>
+          <div class="rail" id="watchLaterRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Loved</p>
+              <h2>Favorites</h2>
+            </div>
+          </div>
+          <div class="rail" id="favoritesRail"></div>
+        </section>
+      </section>
+
+      <section class="page" id="moviesPage" data-page="movies" aria-labelledby="moviesTitle">
+        <section class="page-hero">
+          <div>
+            <p class="eyebrow">Movies</p>
+            <h1 id="moviesTitle">Top-rated films and fresh discoveries.</h1>
+          </div>
+        </section>
+        <div class="reco-host" data-reco-host="movies"></div>
+        <div class="catalog-grid" id="moviesGrid"></div>
+      </section>
+
+      <section class="page" id="tvPage" data-page="tv" aria-labelledby="tvTitle">
+        <section class="page-hero">
+          <div>
+            <p class="eyebrow">TV series</p>
+            <h1 id="tvTitle">Shows with momentum, depth, and replay value.</h1>
+          </div>
+        </section>
+        <div class="reco-host" data-reco-host="tv"></div>
+        <div class="catalog-grid" id="tvGrid"></div>
+      </section>
+
+      <section class="page" id="animePage" data-page="anime" aria-labelledby="animeTitle">
+        <section class="page-hero">
+          <div>
+            <p class="eyebrow">Anime</p>
+            <h1 id="animeTitle">Seasonal picks, classics, and fan favorites.</h1>
+          </div>
+        </section>
+        <div class="reco-host" data-reco-host="anime"></div>
+        <div class="catalog-grid" id="animeGrid"></div>
+      </section>
+
+      <section class="page auth-page active" id="authPage" data-page="auth" aria-labelledby="authTitle">
+        <div class="auth-layout">
+          <section class="auth-showcase" aria-label="PickFlix preview">
+            <div class="auth-poster-wall" id="authPosterWall" aria-hidden="true">
+              <article class="auth-poster"><img src="https://image.tmdb.org/t/p/w342/eJGWx219ZcEMVQJhAgMiqo8tYY.jpg" alt="" /></article>
+              <article class="auth-poster"><img src="https://image.tmdb.org/t/p/w342/pRtJagIxpfODzzb0T0NAvZSzErC.jpg" alt="" /></article>
+              <article class="auth-poster"><img src="https://myanimelist.net/images/anime/10/47347l.webp" alt="" /></article>
+              <article class="auth-poster"><img src="https://image.tmdb.org/t/p/w342/in1R2dDc421JxsoRWaIIAqVI2KE.jpg" alt="" /></article>
+              <article class="auth-poster"><img src="https://myanimelist.net/images/anime/1079/138100l.webp" alt="" /></article>
+              <article class="auth-poster"><img src="https://myanimelist.net/images/anime/1208/94745l.webp" alt="" /></article>
+            </div>
+            <div class="auth-showcase-copy">
+              <p class="eyebrow">PickFlix</p>
+              <h1>Movies, series, and anime picked around your taste.</h1>
+              <p>Login to keep your watch history, favorites, and recommendations synced.</p>
+            </div>
+          </section>
+
+          <div class="auth-card glass-panel">
+            <div>
+              <p class="eyebrow">PickFlix account</p>
+              <h1 id="authTitle">Welcome back.</h1>
+              <p>Login or create an account to continue.</p>
+            </div>
+            <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+              <button class="active" type="button" data-auth-mode="login">Login</button>
+              <button type="button" data-auth-mode="signup">Signup</button>
+            </div>
+            <form id="authForm">
+              <label class="signup-only" for="displayName">Display name</label>
+              <input class="signup-only" id="displayName" name="displayName" autocomplete="name" placeholder="Ava Night" />
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
+              <label for="password">Password</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                minlength="6"
+                required
+                placeholder="At least 6 characters"
+              />
+              <button class="primary-button" type="submit" id="authSubmit">Login</button>
+            </form>
+            <p class="form-note" id="firebaseStatus"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="page profile-page" id="profilePage" data-page="profile" aria-labelledby="profileTitle">
+        <section class="page-hero compact-hero">
+          <div>
+            <p class="eyebrow">Profile</p>
+            <h1 id="profileTitle">Your PickFlix taste profile.</h1>
+            <p id="profileSubtitle">Guest mode stores lists in this browser. Firebase sync starts after login.</p>
+          </div>
+        </section>
+
+        <section class="profile-grid">
+          <article class="glass-panel profile-card">
+            <h2>Account</h2>
+            <dl>
+              <div>
+                <dt>Name</dt>
+                <dd id="profileName">Guest Viewer</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd id="profileEmail">Not signed in</dd>
+              </div>
+              <div>
+                <dt>Friend code</dt>
+                <dd id="friendCode">PFX-GUEST</dd>
+              </div>
+            </dl>
+            <button class="secondary-button" id="copyFriendCode" type="button">Copy friend code</button>
+          </article>
+
+          <article class="glass-panel profile-card">
+            <h2>Safety</h2>
+            <label class="toggle-row">
+              <span>Strict adult keyword filter</span>
+              <input id="safeModeToggle" type="checkbox" checked />
+            </label>
+            <p class="form-note">
+              PickFlix requests TMDB with adult results disabled and also checks titles and descriptions locally.
+            </p>
+          </article>
+
+          <article class="glass-panel profile-card">
+            <h2>Data</h2>
+            <button class="danger-button" id="clearLocalData" type="button">Clear local lists</button>
+          </article>
+        </section>
+      </section>
+
+      <section class="page details-page" id="detailsPage" data-page="details" aria-live="polite"></section>
+    </main>
+
+    <nav class="mobile-nav" aria-label="Mobile primary">
+      <a href="#home" data-route="home">Home</a>
+      <a href="#dashboard" data-route="dashboard">Dash</a>
+      <a href="#movies" data-route="movies">Movies</a>
+      <a href="#tv" data-route="tv">Series</a>
+      <a href="#anime" data-route="anime">Anime</a>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <template id="skeletonTemplate">
+      <article class="media-card skeleton-card" aria-hidden="true">
+        <div class="poster skeleton"></div>
+        <div class="card-copy">
+          <span class="skeleton line wide"></span>
+          <span class="skeleton line narrow"></span>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="./js/app.js?v=20260505-5"></script>
+  </body>
+</html>

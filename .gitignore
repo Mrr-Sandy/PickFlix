@@ -1,0 +1,13 @@
+# Local editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local-only secrets if you decide to split config later
+.env
+*.local.js
+js/config.js
+
+# App config (contains API keys/tokens) - keep local only
+js/config.js
