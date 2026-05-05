@@ -92,11 +92,54 @@ Use rules like this during development, then tighten further for production need
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPublicFriendProfile(friendCode) {
+      return request.resource.data.keys().hasOnly([
+          "uid",
+          "displayName",
+          "friendCode",
+          "lists",
+          "updatedAt"
+        ])
+        && request.resource.data.uid is string
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.friendCode is string
+        && request.resource.data.friendCode == friendCode
+        && request.resource.data.lists is map
+        && request.resource.data.lists.keys().hasOnly(["history"])
+        && request.resource.data.lists.history is list;
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
+    }
+
+    match /friendProfiles/{friendCode} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && isValidPublicFriendProfile(friendCode);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
   }
 }
+```
+
+The same starter rules are also in `firestore.rules`.
+Friend-code lookup reads `friendProfiles/{friendCode}` only, not private user documents.
+Each public friend profile stores display name, friend code, and watched history for recommendations.
+
+Deploy the rules with:
+
+```bash
+npm install
+npx firebase-tools@latest deploy --only firestore:rules --project pickflix-99ba8
 ```
 
 ## Production Notes

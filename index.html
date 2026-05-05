@@ -17,7 +17,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
     />
-    <link rel="stylesheet" href="./css/styles.css?v=20260505-2" />
+    <link rel="stylesheet" href="./css/styles.css?v=20260506-3" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -206,10 +206,30 @@
           <div class="section-heading">
             <div>
               <p class="section-kicker">History aware</p>
-              <h2>Because you watched</h2>
+              <h2 id="becauseTitle">Because you watched</h2>
             </div>
           </div>
           <div class="rail" id="becauseRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Friend taste</p>
+              <h2 id="friendBecauseTitle">Because your friend watched</h2>
+            </div>
+          </div>
+          <div class="rail" id="friendBecauseRail"></div>
+        </section>
+
+        <section class="rail-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Watched</p>
+              <h2>Watch history</h2>
+            </div>
+          </div>
+          <div class="rail" id="historyRail"></div>
         </section>
 
         <section class="rail-section">
@@ -352,7 +372,22 @@
                 <dd id="friendCode">PFX-GUEST</dd>
               </div>
             </dl>
-            <button class="secondary-button" id="copyFriendCode" type="button">Copy friend code</button>
+            <div class="profile-actions">
+              <button class="secondary-button" id="copyFriendCode" type="button">Copy friend code</button>
+              <button class="danger-button" id="logoutProfile" type="button">Logout</button>
+            </div>
+          </article>
+
+          <article class="glass-panel profile-card">
+            <h2>Friend reference</h2>
+            <form class="friend-code-form" id="friendCodeForm">
+              <label for="friendCodeInput">Enter friend code</label>
+              <div class="friend-code-row">
+                <input id="friendCodeInput" name="friendCodeInput" placeholder="PFX-ABC12345" autocomplete="off" />
+                <button class="secondary-button" id="connectFriendCode" type="submit">Fetch</button>
+              </div>
+            </form>
+            <p class="form-note" id="friendConnectionStatus">Connect a friend to unlock recommendations from their watched titles.</p>
           </article>
 
           <article class="glass-panel profile-card">
@@ -368,7 +403,7 @@
 
           <article class="glass-panel profile-card">
             <h2>Data</h2>
-            <button class="danger-button" id="clearLocalData" type="button">Clear local lists</button>
+            <button class="danger-button" id="clearLocalData" type="button">Clear lists</button>
           </article>
         </section>
       </section>
@@ -396,6 +431,6 @@
       </article>
     </template>
 
-    <script type="module" src="./js/app.js?v=20260505-5"></script>
+    <script type="module" src="./js/app.js?v=20260506-7"></script>
   </body>
 </html>

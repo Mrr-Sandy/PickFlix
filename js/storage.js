@@ -1,4 +1,4 @@
-import { saveUserLists } from "./firebase-service.js?v=20260505-3";
+import { saveUserLists } from "./firebase-service.js?v=20260506-7";
 
 const STORAGE_KEY = "pickflix.lists.v1";
 const MAX_ITEMS = 36;
@@ -12,21 +12,21 @@ export function getEmptyLists() {
   };
 }
 
-export function loadLocalLists() {
+export function loadLocalLists(uid = "") {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const parsed = JSON.parse(localStorage.getItem(localStorageKey(uid)));
     return normalizeLists(parsed);
   } catch {
     return getEmptyLists();
   }
 }
 
-export function saveLocalLists(lists) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeLists(lists)));
+export function saveLocalLists(lists, uid = "") {
+  localStorage.setItem(localStorageKey(uid), JSON.stringify(normalizeLists(lists)));
 }
 
-export function clearLocalLists() {
-  localStorage.removeItem(STORAGE_KEY);
+export function clearLocalLists(uid = "") {
+  localStorage.removeItem(localStorageKey(uid));
 }
 
 export function mergeLists(localLists, remoteLists) {
@@ -42,10 +42,12 @@ export function mergeLists(localLists, remoteLists) {
 
 export async function persistLists({ uid, lists }) {
   const normalized = normalizeLists(lists);
-  saveLocalLists(normalized);
   if (uid) {
+    saveLocalLists(normalized, uid);
     await saveUserLists(uid, normalized);
+    return;
   }
+  saveLocalLists(normalized);
 }
 
 export function addToList(lists, listName, item) {
@@ -83,6 +85,10 @@ function normalizeLists(lists = {}) {
       Array.isArray(lists?.[key]) ? uniqueByKey(lists[key].map(toStoredMedia).filter(Boolean)).slice(0, MAX_ITEMS) : [],
     ])
   );
+}
+
+function localStorageKey(uid = "") {
+  return uid ? `${STORAGE_KEY}.${uid}` : STORAGE_KEY;
 }
 
 function uniqueByKey(items) {

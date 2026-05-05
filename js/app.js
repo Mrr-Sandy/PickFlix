@@ -8,6 +8,7 @@ import {
   getPopularTv,
   getRecommendationsByFilters,
   getSeasonAnime,
+  getTrending,
   hasTmdbCredentials,
   moodMap,
   searchEverything,
@@ -15,15 +16,18 @@ import {
 import { appConfig } from "./config.js";
 import {
   ensureUserDocument,
+  findUserByFriendCode,
   formatFirebaseError,
-  getUserProfile,
+  getFriendCodeForUser,
   initializeFirebase,
   isFirebaseConfigured,
   loginWithEmail,
   logout,
   observeAuth,
+  publishOwnFriendProfile,
+  saveFriendReference,
   signUpWithEmail,
-} from "./firebase-service.js?v=20260505-3";
+} from "./firebase-service.js?v=20260506-7";
 import {
   addToList,
   clearLocalLists,
@@ -34,14 +38,16 @@ import {
   mergeLists,
   persistLists,
   removeFromList,
+  saveLocalLists,
   toggleList,
-} from "./storage.js?v=20260505-3";
+} from "./storage.js?v=20260506-7";
 
 const state = {
   route: "auth",
   authMode: "login",
   user: null,
   profile: null,
+  friendProfile: null,
   lists: loadLocalLists(),
   selectedMood: "Curious",
   selectedGenre: "",
@@ -99,7 +105,11 @@ function cacheElements() {
     "movieRail",
     "tvRail",
     "animeRail",
+    "becauseTitle",
     "becauseRail",
+    "friendBecauseTitle",
+    "friendBecauseRail",
+    "historyRail",
     "continueRail",
     "watchLaterRail",
     "favoritesRail",
@@ -126,6 +136,11 @@ function cacheElements() {
     "friendCode",
     "profileSubtitle",
     "copyFriendCode",
+    "friendCodeForm",
+    "friendCodeInput",
+    "connectFriendCode",
+    "friendConnectionStatus",
+    "logoutProfile",
     "safeModeToggle",
     "clearLocalData",
     "toast",
@@ -155,6 +170,15 @@ function setupUi() {
     } else {
       navigate("auth");
     }
+  });
+
+  els.logoutProfile.addEventListener("click", async () => {
+    if (!state.user) {
+      navigate("auth");
+      return;
+    }
+    await logout();
+    showToast("Signed out. Your local lists are still here.");
   });
 
   els.userAvatar.addEventListener("click", async () => {
@@ -224,16 +248,34 @@ function setupUi() {
   });
 
   els.copyFriendCode.addEventListener("click", async () => {
-    const code = els.friendCode.textContent;
-    await navigator.clipboard?.writeText(code);
-    showToast(`Friend code copied: ${code}`);
+    try {
+      if (state.user) {
+        state.profile = await publishOwnFriendProfile(state.user, state.lists);
+        renderPersonalSections();
+      }
+      const code = currentFriendCode();
+      els.friendCode.textContent = code;
+      await navigator.clipboard?.writeText(code);
+      showToast(`Friend code copied: ${code}`);
+    } catch (error) {
+      const message = formatFirebaseError(error);
+      els.friendConnectionStatus.textContent = message;
+      showToast(message);
+    }
+  });
+
+  els.friendCodeForm.addEventListener("submit", connectFriendCode);
+  els.friendCodeInput.addEventListener("input", () => {
+    els.connectFriendCode.textContent = "Fetch";
+    els.connectFriendCode.classList.remove("fetched");
   });
 
   els.clearLocalData.addEventListener("click", () => {
-    clearLocalLists();
+    clearLocalLists(state.user?.uid);
     state.lists = getEmptyLists();
     renderPersonalSections();
-    showToast("Local PickFlix lists cleared.");
+    void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
+    showToast("PickFlix lists cleared.");
   });
 
   els.safeModeToggle.checked = Boolean(appConfig.safeMode);
@@ -301,6 +343,7 @@ function bindAuth() {
     state.user = user;
     if (!user) {
       state.profile = null;
+      state.friendProfile = null;
       state.lists = loadLocalLists();
       if (state.route !== "auth") navigate("auth");
       renderShell();
@@ -309,6 +352,8 @@ function bindAuth() {
       return;
     }
 
+    state.lists = loadLocalLists(user.uid);
+    state.friendProfile = null;
     if (state.route === "auth") navigate("home");
     renderShell();
     renderPersonalSections();
@@ -319,15 +364,82 @@ function bindAuth() {
 
 async function syncAuthProfile(user) {
   const currentUid = user?.uid;
-  const profile = (await ensureUserDocument(user)) || (await getUserProfile(user.uid));
+  const profile = await ensureUserDocument(user);
   if (state.user?.uid !== currentUid) return;
 
   state.profile = profile;
-  state.lists = mergeLists(state.lists, profile?.lists);
-  await persistLists({ uid: user.uid, lists: state.lists });
+  state.lists = mergeLists(loadLocalLists(user.uid), profile?.lists);
+  saveLocalLists(state.lists, user.uid);
+  state.friendProfile = await loadLinkedFriendProfile(profile);
 
   renderShell();
   renderPersonalSections();
+}
+
+async function loadLinkedFriendProfile(profile) {
+  if (!profile) return null;
+  try {
+    if (profile.friendCodeReference) {
+      return findUserByFriendCode(profile.friendCodeReference);
+    }
+  } catch (error) {
+    console.warn("PickFlix friend profile sync failed.", error);
+  }
+  return null;
+}
+
+async function connectFriendCode(event) {
+  event.preventDefault();
+  if (!state.user) {
+    navigate("auth");
+    showToast("Login first to connect a friend code.");
+    return;
+  }
+  const code = els.friendCodeInput.value.trim();
+  if (!code) {
+    showToast("Enter a friend code first.");
+    return;
+  }
+
+  try {
+    els.connectFriendCode.disabled = true;
+    els.connectFriendCode.classList.remove("fetched");
+    els.connectFriendCode.textContent = "Fetching...";
+    const friendProfile = await findUserByFriendCode(code);
+    if (!friendProfile) {
+      els.friendConnectionStatus.textContent = "No PickFlix user was found for that friend code.";
+      showToast("Friend code not found.");
+      return;
+    }
+    if (friendProfile.uid === state.user.uid || friendProfile.friendCode === currentFriendCode()) {
+      els.friendConnectionStatus.textContent = "Use a friend's code, not your own code.";
+      showToast("That is your own friend code.");
+      return;
+    }
+
+    const savedFriendProfile = (await saveFriendReference(state.user.uid, friendProfile)) || friendProfile;
+    state.profile = {
+      ...state.profile,
+      friendUid: "",
+      friendCodeReference: savedFriendProfile.friendCode,
+      friendName: savedFriendProfile.displayName || "PickFlix friend",
+    };
+    state.friendProfile = savedFriendProfile;
+    els.friendCodeInput.value = savedFriendProfile.friendCode;
+    els.connectFriendCode.classList.add("fetched");
+    els.connectFriendCode.textContent = "Fetched";
+    renderPersonalSections();
+    showToast(`Connected ${state.profile.friendName}.`);
+  } catch (error) {
+    const message = formatFirebaseError(error);
+    els.friendConnectionStatus.textContent = message;
+    showToast(message);
+  } finally {
+    els.connectFriendCode.disabled = false;
+    if (!els.connectFriendCode.classList.contains("fetched")) {
+      els.connectFriendCode.textContent = "Fetch";
+    }
+  }
 }
 
 async function loadInitialData() {
@@ -432,9 +544,7 @@ async function openDetails(item) {
   state.lists = addToList(state.lists, "continueWatching", item);
   renderPersonalSections();
   navigate("details");
-  void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
-    console.warn("PickFlix list sync failed.", error);
-  });
+  void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
 
   els.detailsPage.innerHTML = `
     <section class="details-hero">
@@ -471,6 +581,7 @@ function renderDetails(item) {
   const trailer = item.trailer?.key;
   const trailerEmbedUrl = trailer ? buildYouTubeEmbedUrl(trailer) : "";
   const genres = item.genres?.length ? item.genres.join(", ") : labelFor(item);
+  const isWatched = isInList(state.lists, "history", item) && !isInList(state.lists, "continueWatching", item);
   els.detailsPage.innerHTML = `
     <section class="details-hero">
       <div class="details-backdrop" style="${item.backdrop ? `background-image: url('${escapeAttribute(item.backdrop)}')` : ""}"></div>
@@ -491,8 +602,8 @@ function renderDetails(item) {
           <button class="secondary-button" type="button" data-action="watchLater" data-key="${mediaKey(item)}">
             ${isInList(state.lists, "watchLater", item) ? "Saved for later" : "Watch later"}
           </button>
-          <button class="secondary-button" type="button" data-action="finish" data-key="${mediaKey(item)}">
-            Mark watched
+          <button class="secondary-button watch-status-button ${isWatched ? "watched" : ""}" type="button" data-action="finish" data-key="${mediaKey(item)}">
+            ${isWatched ? "Watched" : "Mark watched"}
           </button>
         </div>
       </div>
@@ -525,7 +636,7 @@ function renderDetails(item) {
       </article>
       <article class="details-card">
         <p class="section-kicker">Share</p>
-        <h2>${state.profile?.friendCode || "PFX-GUEST"}</h2>
+        <h2>${currentFriendCode()}</h2>
         <p class="form-note">Use your friend code to share recommendations with another PickFlix user.</p>
       </article>
     </section>
@@ -558,9 +669,7 @@ function wireDetailsActions(item) {
       }
       renderPersonalSections();
       renderDetails(item);
-      void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
-        console.warn("PickFlix list sync failed.", error);
-      });
+      void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
     });
   });
 }
@@ -615,35 +724,81 @@ function renderHero(item) {
 }
 
 function renderPersonalSections() {
+  const friendCode = currentFriendCode();
   els.dashboardName.textContent = state.profile?.displayName || state.user?.displayName || "viewer";
   els.historyCount.textContent = String(state.lists.history.length);
   els.favoriteCount.textContent = String(state.lists.favorites.length);
   els.watchLaterCount.textContent = String(state.lists.watchLater.length);
   els.profileName.textContent = state.profile?.displayName || state.user?.displayName || "Guest Viewer";
   els.profileEmail.textContent = state.user?.email || "Not signed in";
-  els.friendCode.textContent = state.profile?.friendCode || "PFX-GUEST";
+  els.friendCode.textContent = friendCode;
+  if (document.activeElement !== els.friendCodeInput) {
+    els.friendCodeInput.value = state.profile?.friendCodeReference || "";
+  }
+  els.friendConnectionStatus.textContent = state.friendProfile
+    ? `Connected to ${state.friendProfile.displayName || "PickFlix friend"}.`
+    : state.profile?.friendCodeReference
+    ? "Friend code is saved, but Firestore could not load the public profile yet."
+    : state.user
+    ? "Connect a friend to unlock recommendations from their watched titles."
+    : "Login to connect a friend code.";
   els.profileSubtitle.textContent = state.user
     ? state.profile?.syncWarning || "Firebase sync is active for this browser session."
     : "Guest mode stores lists in this browser. Firebase sync starts after login.";
 
+  renderRail(els.historyRail, state.lists.history, "Watched titles will appear here after you open or mark them watched.");
   renderRail(els.continueRail, state.lists.continueWatching, "Open a title to start a continue watching row.");
   renderRail(els.watchLaterRail, state.lists.watchLater, "Save movies, series, or anime here.");
   renderRail(els.favoritesRail, state.lists.favorites, "Favorite titles to shape your taste profile.");
   loadBecauseYouWatched();
+  loadFriendBecauseWatched();
+}
+
+function currentFriendCode() {
+  return state.profile?.friendCode || getFriendCodeForUser(state.user);
 }
 
 async function loadBecauseYouWatched() {
   const seed = state.lists.history.find((item) => item.source === "tmdb");
   if (!seed) {
+    els.becauseTitle.textContent = "Because you watched";
     renderRail(els.becauseRail, [], "Watch a TMDB movie or show to unlock this row.");
     return;
   }
+  els.becauseTitle.textContent = `Because you watched ${seed.title || "this title"}`;
   renderSkeletonRail(els.becauseRail, 6);
   try {
     const recommendations = await getBecauseYouWatched(seed);
     renderRail(els.becauseRail, recommendations, "No recommendations found from that watch yet.");
   } catch (error) {
     renderRail(els.becauseRail, [], error.message);
+  }
+}
+
+async function loadFriendBecauseWatched() {
+  if (!state.user) {
+    els.friendBecauseTitle.textContent = "Because your friend watched";
+    renderRail(els.friendBecauseRail, [], "Login and connect a friend code to unlock this row.");
+    return;
+  }
+  if (!state.friendProfile) {
+    els.friendBecauseTitle.textContent = "Because your friend watched";
+    renderRail(els.friendBecauseRail, [], "Enter a friend code in Profile to see recommendations from their watched titles.");
+    return;
+  }
+  const seed = state.friendProfile.lists?.history?.find((item) => item.source === "tmdb");
+  if (!seed) {
+    els.friendBecauseTitle.textContent = "Because your friend watched";
+    renderRail(els.friendBecauseRail, [], "Your friend has not watched a TMDB movie or show yet.");
+    return;
+  }
+  els.friendBecauseTitle.textContent = `Because your friend watched ${seed.title || "this title"}`;
+  renderSkeletonRail(els.friendBecauseRail, 6);
+  try {
+    const recommendations = await getBecauseYouWatched(seed);
+    renderRail(els.friendBecauseRail, recommendations, "No recommendations found from your friend's watch yet.");
+  } catch (error) {
+    renderRail(els.friendBecauseRail, [], error.message);
   }
 }
 
@@ -695,9 +850,7 @@ function wireCards(container, items) {
         renderPersonalSections();
         renderHomeCollections();
         showToast(isInList(state.lists, list, item) ? `Added to ${listLabel(list)}.` : `Removed from ${listLabel(list)}.`);
-        void persistLists({ uid: state.user?.uid, lists: state.lists }).catch((error) => {
-          console.warn("PickFlix list sync failed.", error);
-        });
+        void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
       });
     });
   });
@@ -791,6 +944,8 @@ function renderSkeletons() {
     els.tvRail,
     els.animeRail,
     els.becauseRail,
+    els.friendBecauseRail,
+    els.historyRail,
     els.continueRail,
     els.watchLaterRail,
     els.favoritesRail,
@@ -840,9 +995,11 @@ function renderShell() {
       .slice(0, 2);
     els.userAvatar.textContent = initials;
     els.userAvatar.title = `${displayName} - View profile`;
+    els.logoutProfile.style.display = "block";
   } else {
     els.authAction.style.display = "block";
     els.userAvatarContainer.style.display = "none";
+    els.logoutProfile.style.display = "none";
   }
   updateFirebaseStatus();
   renderPersonalSections();
@@ -995,6 +1152,11 @@ function showToast(message) {
   els.toast.classList.add("active");
   clearTimeout(showToast.timer);
   showToast.timer = setTimeout(() => els.toast.classList.remove("active"), 3400);
+}
+
+function handleListSyncError(error) {
+  console.warn("PickFlix list sync failed.", error);
+  showToast(formatFirebaseError(error));
 }
 
 function debounce(fn, wait) {
