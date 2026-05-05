@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getFirestore,
+  initializeFirestore,
   serverTimestamp,
   setDoc,
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
@@ -20,6 +21,10 @@ import { firebaseConfig } from "./config.js";
 
 const AUTH_TIMEOUT_MS = 18000;
 const FRIEND_CODE_PATTERN = /^PFX-[A-Z0-9]{6,24}$/;
+const FIRESTORE_SETTINGS = {
+  experimentalForceLongPolling: true,
+  useFetchStreams: false,
+};
 
 let app;
 let auth;
@@ -39,7 +44,12 @@ export function initializeFirebase() {
   if (!app) {
     app = getApps().length ? getApp() : initializeApp(firebaseConfig);
     auth = getAuth(app);
-    db = getFirestore(app);
+    try {
+      db = initializeFirestore(app, FIRESTORE_SETTINGS);
+    } catch (error) {
+      console.warn("PickFlix Firestore transport settings were already initialized.", error);
+      db = getFirestore(app);
+    }
   }
   return { app, auth, db };
 }
@@ -270,7 +280,8 @@ export function formatFirebaseError(error) {
     "friend-profile-not-public": "That friend code is missing public profile data. Ask your friend to login once, then try again.",
     "firebase-not-configured": "Firebase is not configured.",
     "invalid-friend-code": "Enter a valid friend code like PFX-ABC12345.",
-    "permission-denied": "Firestore rules blocked this request. Allow signed-in reads on friendProfiles and owner writes on users.",
+    "permission-denied":
+      "Live Firestore rules still blocked this request. Deploy firestore.rules to pickflix-99ba8, or paste those rules in Firebase Console.",
     unavailable: "Firestore is unavailable right now. Login can still continue locally.",
   };
   const friendly = messages[code] || error?.message || "Firebase request failed. Check the browser console.";

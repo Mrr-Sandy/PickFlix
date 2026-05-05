@@ -1,4 +1,4 @@
-import { saveUserLists } from "./firebase-service.js?v=20260506-7";
+import { saveUserLists } from "./firebase-service.js?v=20260506-8";
 
 const STORAGE_KEY = "pickflix.lists.v1";
 const MAX_ITEMS = 36;

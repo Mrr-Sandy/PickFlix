@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     match /friendProfiles/{friendCode} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if signedIn() && isValidPublicFriendProfile(friendCode);
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }

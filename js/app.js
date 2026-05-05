@@ -27,7 +27,7 @@ import {
   publishOwnFriendProfile,
   saveFriendReference,
   signUpWithEmail,
-} from "./firebase-service.js?v=20260506-7";
+} from "./firebase-service.js?v=20260506-8";
 import {
   addToList,
   clearLocalLists,
@@ -40,7 +40,7 @@ import {
   removeFromList,
   saveLocalLists,
   toggleList,
-} from "./storage.js?v=20260506-7";
+} from "./storage.js?v=20260506-8";
 
 const state = {
   route: "auth",
@@ -407,8 +407,9 @@ async function connectFriendCode(event) {
     els.connectFriendCode.textContent = "Fetching...";
     const friendProfile = await findUserByFriendCode(code);
     if (!friendProfile) {
-      els.friendConnectionStatus.textContent = "No PickFlix user was found for that friend code.";
-      showToast("Friend code not found.");
+      els.friendConnectionStatus.textContent =
+        "No public PickFlix profile was found for that code. Ask your friend to login or copy their code once, then try again.";
+      showToast("Friend profile not found.");
       return;
     }
     if (friendProfile.uid === state.user.uid || friendProfile.friendCode === currentFriendCode()) {

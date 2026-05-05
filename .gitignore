@@ -3,6 +3,11 @@
 Thumbs.db
 .vscode/
 .idea/
+node_modules/
+.tools/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
 
 # Local-only secrets if you decide to split config later
 .env

@@ -123,7 +123,7 @@ service cloud.firestore {
     }
 
     match /friendProfiles/{friendCode} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if signedIn() && isValidPublicFriendProfile(friendCode);
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
@@ -132,7 +132,7 @@ service cloud.firestore {
 ```
 
 The same starter rules are also in `firestore.rules`.
-Friend-code lookup reads `friendProfiles/{friendCode}` only, not private user documents.
+Friend-code lookup reads public `friendProfiles/{friendCode}` only, not private user documents.
 Each public friend profile stores display name, friend code, and watched history for recommendations.
 
 Deploy the rules with:
