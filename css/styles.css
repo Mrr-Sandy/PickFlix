@@ -393,10 +393,30 @@ img {
   justify-content: space-between;
   min-height: var(--header-height);
   padding: 0.75rem clamp(1rem, 2.8vw, 1.8rem);
-  background: rgba(6, 8, 14, 0.72);
-  border-bottom: 1px solid var(--stroke);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(26px) saturate(1.35);
+  background-color: rgba(8, 11, 19, 0.52);
+  background-image: linear-gradient(180deg, var(--glass-2), rgba(255, 255, 255, 0.01));
+  border-bottom: 1px solid var(--glass-edge);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow-soft);
+  backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
+}
+
+/* light that catches the bottom edge of the bar */
+.app-header::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.22) 22%,
+    rgba(255, 255, 255, 0.22) 78%,
+    transparent
+  );
+  pointer-events: none;
 }
 
 .brand {
@@ -410,23 +430,39 @@ img {
 }
 
 .brand-mark {
+  position: relative;
   display: grid;
   width: 2rem;
   height: 2rem;
   place-items: center;
-  border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--accent), #ff9a5a 52%, #1a1f2e);
-  box-shadow: 0 14px 30px rgba(255, 107, 74, 0.3);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(140deg, var(--accent-soft), var(--accent) 48%, #2a1a2e);
+  box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.55), transparent 48%);
+  pointer-events: none;
 }
 
 .top-nav {
   display: none;
   align-items: center;
   gap: 0.2rem;
-  padding: 0.25rem;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--stroke);
+  padding: 0.28rem;
+  background-color: rgba(255, 255, 255, 0.055);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent);
+  border: 1px solid var(--glass-edge);
   border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -8px 18px rgba(0, 0, 0, 0.26);
+  backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
 }
 
 .nav-link,
@@ -437,17 +473,29 @@ img {
 }
 
 .nav-link {
-  padding: 0.48rem 0.72rem;
+  position: relative;
+  padding: 0.48rem 0.78rem;
   border-radius: 999px;
+  transition: color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+
+.nav-link:hover,
+.mobile-nav a:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .nav-link.active,
 .mobile-nav a.active {
-  color: white;
-  background:
-    linear-gradient(135deg, rgba(255, 107, 74, 0.35), rgba(246, 195, 86, 0.2)),
-    rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #fff;
+  background-image: linear-gradient(
+      140deg,
+      rgba(255, 107, 74, 0.52),
+      rgba(246, 195, 86, 0.22) 62%,
+      rgba(255, 255, 255, 0.06)
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -6px 14px rgba(120, 30, 0, 0.3), 0 8px 20px rgba(255, 107, 74, 0.22);
 }
 
 .header-actions {
@@ -1492,13 +1540,14 @@ main {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 0.25rem;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius-lg);
-  background: rgba(7, 9, 15, 0.78);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-xl);
+  background-color: rgba(9, 12, 20, 0.58);
+  background-image: linear-gradient(180deg, var(--glass-2), rgba(255, 255, 255, 0.01));
   padding: 0.35rem;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
+  box-shadow: var(--shadow), var(--glass-inner);
+  backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
 }
 
 .mobile-nav a {
