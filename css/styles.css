@@ -517,20 +517,28 @@ img {
 
 .icon-button {
   display: grid;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 2.3rem;
+  height: 2.3rem;
   place-items: center;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-sm);
+  background-color: rgba(255, 255, 255, 0.06);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.16), transparent 62%);
+  box-shadow: var(--glass-inner);
+  backdrop-filter: blur(var(--blur-md));
+  -webkit-backdrop-filter: blur(var(--blur-md));
 }
 
 .ghost-button,
 .secondary-button,
 .danger-button,
 .text-button {
-  border: 1px solid var(--stroke);
-  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--glass-edge);
+  background-color: rgba(255, 255, 255, 0.06);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.14), transparent 60%);
+  box-shadow: var(--glass-inner);
+  backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
 }
 
 .ghost-button,
@@ -544,14 +552,40 @@ img {
 }
 
 .primary-button {
-  border: 1px solid rgba(255, 154, 90, 0.5);
-  background: linear-gradient(135deg, var(--accent), #ff9a5a 65%);
-  box-shadow: 0 18px 40px rgba(255, 107, 74, 0.28);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 196, 150, 0.6);
+  background-image: linear-gradient(140deg, var(--accent-soft), var(--accent) 58%, #e2502f);
+  box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -10px 20px rgba(150, 40, 10, 0.3);
+  color: #fff;
+}
+
+/* specular streak that slides across on hover */
+.primary-button::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+  transition: left var(--slow) var(--ease), opacity var(--fast) var(--ease);
+  pointer-events: none;
+}
+
+.primary-button:hover::after {
+  left: 115%;
+  opacity: 1;
 }
 
 .secondary-button {
-  border-color: rgba(34, 211, 182, 0.55);
-  background: rgba(34, 211, 182, 0.12);
+  border-color: rgba(34, 211, 182, 0.42);
+  background-color: rgba(34, 211, 182, 0.12);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.18), transparent 58%);
+  box-shadow: var(--glass-inner), 0 10px 26px rgba(34, 211, 182, 0.14);
   color: #dffdf6;
 }
 
@@ -811,20 +845,96 @@ main {
 .friend-code-form input,
 .filter-card select {
   width: 100%;
-  border: 1px solid var(--stroke);
+  border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.045);
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.16), transparent 42%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
   color: var(--text);
-  min-height: 2.85rem;
+  min-height: 2.9rem;
   padding: 0.7rem 0.9rem;
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+
+.filter-card select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.4rem;
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.16), transparent 42%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23b7bed0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat;
+  background-position: center, right 0.95rem center;
+}
+
+/* --- range control: native track replaced with a glass rail --- */
+.filter-card input[type="range"] {
+  width: 100%;
+  height: 1.5rem;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.filter-card input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.5rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 107, 74, 0.75), rgba(246, 195, 86, 0.55))
+      0 / var(--range-fill, 78%) 100% no-repeat,
+    rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.42);
+}
+
+.filter-card input[type="range"]::-moz-range-track {
+  height: 0.5rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.42);
+}
+
+.filter-card input[type="range"]::-moz-range-progress {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 107, 74, 0.75), rgba(246, 195, 86, 0.55));
+}
+
+.filter-card input[type="range"]::-webkit-slider-thumb {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: -0.4rem;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #fff, #ffd5c2 42%, var(--accent));
+  box-shadow: 0 6px 16px rgba(255, 107, 74, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: transform var(--fast) var(--ease);
+}
+
+.filter-card input[type="range"]::-moz-range-thumb {
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #fff, #ffd5c2 42%, var(--accent));
+  box-shadow: 0 6px 16px rgba(255, 107, 74, 0.45);
+}
+
+.filter-card input[type="range"]:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
 }
 
 .search-box input:focus,
 .auth-card input:focus,
 .friend-code-form input:focus,
 .filter-card select:focus {
-  border-color: rgba(34, 211, 182, 0.55);
-  box-shadow: 0 0 0 3px rgba(34, 211, 182, 0.18);
+  border-color: rgba(34, 211, 182, 0.6);
+  box-shadow: 0 0 0 3px rgba(34, 211, 182, 0.2),
+    inset 0 1px 2px rgba(0, 0, 0, 0.34);
   outline: none;
 }
 
@@ -842,12 +952,13 @@ main {
   z-index: 20;
   display: none;
   overflow: hidden;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)),
-    var(--glass-strong);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-lg);
+  background-color: rgba(10, 13, 22, 0.92);
+  background-image: linear-gradient(180deg, var(--glass-2), rgba(255, 255, 255, 0.01));
+  box-shadow: var(--shadow-lift), var(--glass-inner);
+  backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-xl)) saturate(var(--glass-sat));
 }
 
 .suggestions.active {
@@ -870,6 +981,11 @@ main {
 
 .suggestion-button:last-child {
   border-bottom: 0;
+}
+
+.suggestion-button:hover,
+.suggestion-button:focus-visible {
+  background: linear-gradient(90deg, rgba(255, 107, 74, 0.16), rgba(255, 255, 255, 0.05));
 }
 
 .suggestion-button span {
@@ -902,19 +1018,37 @@ main {
 
 .chip {
   flex: 0 0 auto;
-  border: 1px solid var(--stroke);
+  border: 1px solid var(--glass-edge);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.05);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.14), transparent 60%);
+  box-shadow: var(--glass-inner);
+  backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
   color: var(--muted);
-  padding: 0.46rem 0.78rem;
+  padding: 0.46rem 0.82rem;
   font-size: 0.82rem;
   font-weight: 800;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease),
+    transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+
+.chip:hover {
+  color: var(--text);
+  border-color: var(--glass-edge-strong);
+  transform: translateY(-1px);
 }
 
 .chip.active {
-  border-color: rgba(255, 154, 90, 0.65);
-  background: linear-gradient(135deg, rgba(255, 107, 74, 0.35), rgba(246, 195, 86, 0.22));
-  color: white;
+  border-color: rgba(255, 170, 120, 0.6);
+  background-image: linear-gradient(
+    140deg,
+    rgba(255, 107, 74, 0.52),
+    rgba(246, 195, 86, 0.26) 64%,
+    rgba(255, 255, 255, 0.06)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 10px 24px rgba(255, 107, 74, 0.24);
+  color: #fff;
 }
 
 .filter-grid {
@@ -1283,23 +1417,32 @@ main {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 0.35rem;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  padding: 0.25rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  padding: 0.3rem;
+  background-color: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -8px 18px rgba(0, 0, 0, 0.28);
 }
 
 .auth-tabs button {
   min-height: 2.5rem;
   border: 0;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-weight: 900;
+  transition: color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+
+.auth-tabs button:hover {
+  color: var(--text);
 }
 
 .auth-tabs button.active {
-  background: rgba(255, 107, 74, 0.22);
-  color: white;
+  background-image: linear-gradient(140deg, rgba(255, 107, 74, 0.55), rgba(246, 195, 86, 0.24));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 20px rgba(255, 107, 74, 0.22);
+  color: #fff;
 }
 
 .auth-card form {

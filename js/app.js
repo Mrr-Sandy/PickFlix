@@ -234,8 +234,10 @@ function setupUi() {
     const label = `${state.rating.toFixed(1)}+`;
     els.ratingOutput.value = label;
     els.ratingOutput.textContent = label;
+    paintRangeFill(els.ratingFilter);
     scheduleRecommendationRefresh?.();
   });
+  paintRangeFill(els.ratingFilter);
 
   els.timeFilter.addEventListener("change", (event) => {
     state.time = event.target.value;
@@ -1088,6 +1090,15 @@ function labelFor(item) {
     anime: "Anime",
   };
   return labels[item.mediaType] || "Pick";
+}
+
+function paintRangeFill(input) {
+  if (!input) return;
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const span = max - min || 1;
+  const filled = ((Number(input.value) - min) / span) * 100;
+  input.style.setProperty("--range-fill", `${Math.max(0, Math.min(100, filled))}%`);
 }
 
 function formatRating(value) {
