@@ -1,25 +1,81 @@
+/* ============================================================
+   PickFlix glass design system
+   Stage 1 - tokens, ambient field, surface primitives
+   ============================================================ */
+
 :root {
   color-scheme: dark;
+
+  /* --- base canvas --- */
   --bg: #05070d;
   --bg-elevated: #0d121c;
   --bg-soft: #151b28;
-  --glass: rgba(15, 19, 30, 0.62);
-  --glass-strong: rgba(14, 18, 28, 0.82);
+
+  /* --- glass tint ladder (low -> high elevation) --- */
+  --glass-1: rgba(255, 255, 255, 0.045);
+  --glass-2: rgba(255, 255, 255, 0.075);
+  --glass-3: rgba(255, 255, 255, 0.11);
+  --glass-base: rgba(12, 16, 26, 0.5);
+  --glass-base-strong: rgba(10, 13, 22, 0.82);
+
+  /* legacy aliases kept so older rules keep resolving */
+  --glass: var(--glass-base);
+  --glass-strong: var(--glass-base-strong);
   --frost: rgba(255, 255, 255, 0.08);
-  --stroke: rgba(255, 255, 255, 0.12);
-  --stroke-strong: rgba(255, 255, 255, 0.24);
+
+  /* --- glass optics --- */
+  --blur-sm: 10px;
+  --blur-md: 20px;
+  --blur-lg: 34px;
+  --blur-xl: 48px;
+  --glass-sat: 1.45;
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-edge-strong: rgba(255, 255, 255, 0.3);
+  --glass-highlight: rgba(255, 255, 255, 0.5);
+  --glass-inner: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --glass-sheen: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 26%,
+    rgba(255, 255, 255, 0) 52%
+  );
+
+  --stroke: var(--glass-edge);
+  --stroke-strong: var(--glass-edge-strong);
+
+  /* --- ink --- */
   --text: #f7f7ff;
-  --muted: #b3bacb;
-  --dim: #8891a7;
+  --muted: #b7bed0;
+  --dim: #8f98ad;
+
+  /* --- accents --- */
   --accent: #ff6b4a;
+  --accent-soft: #ff9a5a;
   --accent-2: #22d3b6;
   --accent-3: #f6c356;
   --danger: #ff5f5f;
-  --shadow: 0 28px 70px rgba(3, 6, 12, 0.55);
-  --shadow-soft: 0 12px 28px rgba(3, 6, 12, 0.35);
+  --ok: #4ade80;
+
+  --accent-glow: 0 18px 44px rgba(255, 107, 74, 0.3);
+  --accent-2-glow: 0 18px 44px rgba(34, 211, 182, 0.24);
+
+  /* --- depth --- */
+  --shadow-soft: 0 10px 26px rgba(2, 5, 12, 0.38);
+  --shadow: 0 26px 64px rgba(2, 5, 12, 0.55);
+  --shadow-lift: 0 34px 80px rgba(2, 5, 12, 0.62);
+
+  /* --- geometry --- */
+  --radius-sm: 10px;
   --radius: 14px;
-  --radius-lg: 18px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
   --header-height: 70px;
+
+  --ease: cubic-bezier(0.22, 0.75, 0.3, 1);
+  --fast: 150ms;
+  --slow: 320ms;
+
   --font-body: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-display: "Fraunces", "Times New Roman", serif;
 }
@@ -33,24 +89,61 @@ html {
 }
 
 body {
+  position: relative;
   min-height: 100vh;
   margin: 0;
   font-family: var(--font-body);
-  background:
-    radial-gradient(circle at 18% -10%, rgba(255, 107, 74, 0.25), transparent 38%),
-    radial-gradient(circle at 85% 10%, rgba(34, 211, 182, 0.2), transparent 42%),
-    linear-gradient(180deg, rgba(10, 12, 18, 0.82), var(--bg) 42rem),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
   letter-spacing: 0.01em;
   overflow-x: hidden;
+}
+
+/* --- ambient aurora field: the light the glass refracts --- */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20vmax;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(38vmax 32vmax at 14% 6%, rgba(255, 107, 74, 0.38), transparent 62%),
+    radial-gradient(34vmax 30vmax at 82% 2%, rgba(34, 211, 182, 0.3), transparent 60%),
+    radial-gradient(40vmax 36vmax at 68% 72%, rgba(124, 92, 255, 0.26), transparent 62%),
+    radial-gradient(30vmax 26vmax at 22% 88%, rgba(246, 195, 86, 0.16), transparent 60%);
+  filter: blur(18px);
+  animation: aurora-drift 36s var(--ease) infinite alternate;
+}
+
+/* --- fine grain so large blurred panes do not band --- */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+}
+
+@keyframes aurora-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-3%, 2%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(2%, -3%, 0) scale(1.04);
+  }
 }
 
 body.dimmed {
   --bg: #020307;
   --bg-elevated: #0b0d13;
   --bg-soft: #0e131d;
-  --glass: rgba(10, 12, 18, 0.62);
+  --glass-base: rgba(8, 10, 18, 0.58);
 }
 
 body.light {
