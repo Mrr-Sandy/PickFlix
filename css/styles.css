@@ -146,6 +146,77 @@ body.dimmed {
   --glass-base: rgba(8, 10, 18, 0.58);
 }
 
+/* ============================================================
+   Glass surface primitive
+   .glass            - the pane itself
+   .glass::before    - specular sheen running off the top-left edge
+   ============================================================ */
+
+.glass,
+.glass-panel,
+.filter-card,
+.stat-card,
+.media-card,
+.details-card {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-lg);
+  background-color: var(--glass-base);
+  background-image: linear-gradient(180deg, var(--glass-2), rgba(255, 255, 255, 0.015));
+  box-shadow: var(--shadow), var(--glass-inner);
+  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
+}
+
+.glass::before,
+.glass-panel::before,
+.filter-card::before,
+.stat-card::before,
+.media-card::before,
+.details-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-sheen);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.glass--sm {
+  border-radius: var(--radius);
+  backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
+  box-shadow: var(--shadow-soft), var(--glass-inner);
+}
+
+.glass--flat {
+  box-shadow: var(--glass-inner);
+}
+
+/* Browsers without backdrop-filter get an opaque, still-legible tint. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-base: rgba(16, 20, 32, 0.95);
+    --glass-base-strong: rgba(12, 15, 25, 0.98);
+  }
+
+  .glass,
+  .glass-panel,
+  .filter-card,
+  .stat-card,
+  .media-card,
+  .details-card,
+  .app-header,
+  .mobile-nav,
+  .suggestions,
+  .toast {
+    background-color: var(--glass-base);
+  }
+}
+
 body.light {
   color-scheme: light;
   --bg: #f7f3ec;
@@ -660,21 +731,6 @@ main {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-}
-
-.glass-panel,
-.filter-card,
-.stat-card,
-.media-card,
-.details-card {
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)),
-    var(--glass);
-  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
 }
 
 .search-panel {
