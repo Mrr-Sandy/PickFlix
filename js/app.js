@@ -63,6 +63,7 @@ const state = {
     recommendation: [],
   },
   detailsItem: null,
+  returnRoute: "home",
   warnedAboutMissingTmdb: false,
 };
 
@@ -359,7 +360,9 @@ function bindAuth() {
 
     state.lists = loadLocalLists(user.uid);
     state.friendProfile = null;
-    if (state.route === "auth") navigate("home");
+    // Honour a deep link such as #movies instead of always landing on
+    // home; navigate() falls back to home for anything it cannot show.
+    if (state.route === "auth") navigate(window.location.hash.replace("#", "") || "home");
     renderShell();
     renderPersonalSections();
     placeRecommendationBlock();
@@ -553,10 +556,12 @@ async function openDetails(item) {
   navigate("details");
   void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
 
+  wireDetailsBack();
   els.detailsPage.innerHTML = `
     <section class="details-hero">
       <div class="details-backdrop" style="${item.backdrop ? `background-image: url('${escapeAttribute(item.backdrop)}')` : ""}"></div>
       <div class="details-copy">
+        ${backButtonTemplate()}
         <p class="eyebrow">${labelFor(item)}</p>
         <h1>${escapeHtml(item.title)}</h1>
         <div class="details-meta">
@@ -589,10 +594,12 @@ function renderDetails(item) {
   const trailerEmbedUrl = trailer ? buildYouTubeEmbedUrl(trailer) : "";
   const genres = item.genres?.length ? item.genres.join(", ") : labelFor(item);
   const isWatched = isInList(state.lists, "history", item) && !isInList(state.lists, "continueWatching", item);
+  wireDetailsBack();
   els.detailsPage.innerHTML = `
     <section class="details-hero">
       <div class="details-backdrop" style="${item.backdrop ? `background-image: url('${escapeAttribute(item.backdrop)}')` : ""}"></div>
       <div class="details-copy">
+        ${backButtonTemplate()}
         <p class="eyebrow">${labelFor(item)}</p>
         <h1>${escapeHtml(item.title)}</h1>
         <div class="details-meta">
@@ -659,6 +666,33 @@ function renderDetails(item) {
     renderRail(document.getElementById("detailsRecommendations"), item.recommendations, "");
   }
 }
+
+let detailsBackWired = false;
+
+function wireDetailsBack() {
+  if (detailsBackWired) return;
+  detailsBackWired = true;
+  // Delegated, so the control works on the loading render too.
+  els.detailsPage.addEventListener("click", (event) => {
+    if (event.target.closest("[data-back]")) navigate(state.returnRoute || "home");
+  });
+}
+
+function backButtonTemplate() {
+  const label = routeLabels[state.returnRoute] || "Home";
+  return `<button class="details-back" type="button" data-back>
+      <span aria-hidden="true">←</span> Back to ${escapeHtml(label)}
+    </button>`;
+}
+
+const routeLabels = {
+  home: "Home",
+  dashboard: "Dashboard",
+  movies: "Movies",
+  tv: "Series",
+  anime: "Anime",
+  profile: "Profile",
+};
 
 function wireDetailsActions(item) {
   els.detailsPage.querySelectorAll("[data-action]").forEach((button) => {
@@ -1073,6 +1107,12 @@ function navigate(route, updateHash = true) {
     navigate("home", updateHash);
     return;
   }
+  if (normalized !== state.route) {
+    // Remember where the user was so going back does not dump them at
+    // the top of a rail page they had scrolled halfway down.
+    scrollMemory.set(state.route, window.scrollY);
+    if (normalized === "details") state.returnRoute = state.route;
+  }
   state.route = normalized;
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.dataset.page === normalized));
   document.querySelectorAll("[data-route]").forEach((link) => {
@@ -1087,7 +1127,17 @@ function navigate(route, updateHash = true) {
   placeRecommendationBlock();
   syncRecommendationMediaType(normalized);
   if (updateHash) window.location.hash = normalized;
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  restoreScroll(normalized);
+}
+
+const scrollMemory = new Map();
+
+function restoreScroll(route) {
+  // Details always opens at the top; everything else returns to where
+  // it was left, and jumps instantly so it does not animate past the
+  // content on the way.
+  const target = route === "details" ? 0 : scrollMemory.get(route) || 0;
+  window.scrollTo({ top: target, behavior: target ? "auto" : "smooth" });
 }
 
 function renderShell() {

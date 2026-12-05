@@ -1978,6 +1978,32 @@ main {
   -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
 }
 
+.details-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+  padding: 0.44rem 0.85rem;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.055);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.16), transparent 62%);
+  box-shadow: var(--glass-inner);
+  backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(var(--glass-sat));
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+.details-back:hover {
+  color: var(--text);
+  border-color: var(--glass-edge-strong);
+  transform: translateX(-2px);
+}
+
 .details-copy h1 {
   margin: 0;
   font-family: var(--font-display);
