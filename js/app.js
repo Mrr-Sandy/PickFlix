@@ -890,7 +890,39 @@ function updateRailControls(rail) {
   });
 }
 
+function wirePosters(container) {
+  container.querySelectorAll("[data-poster]").forEach((img) => {
+    if (img.complete) {
+      markPoster(img, img.naturalWidth > 0 ? "loaded" : "failed");
+      return;
+    }
+    img.addEventListener("load", () => markPoster(img, "loaded"), { once: true });
+    img.addEventListener("error", () => markPoster(img, "failed"), { once: true });
+  });
+}
+
+function markPoster(img, status) {
+  img.dataset.state = status;
+  if (status === "failed") {
+    img.closest(".poster")?.classList.add("poster--empty");
+    img.remove();
+  }
+}
+
+function posterInitials(title = "") {
+  return (
+    title
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word[0])
+      .join("")
+      .toUpperCase() || "PF"
+  );
+}
+
 function wireCards(container, items) {
+  wirePosters(container);
   container.querySelectorAll(".media-card").forEach((card) => {
     const item = items.find((entry) => mediaKey(entry) === card.dataset.key);
     if (!item) return;
@@ -919,8 +951,10 @@ function wireCards(container, items) {
 function cardTemplate(item) {
   const key = mediaKey(item);
   const title = escapeHtml(item.title);
+  // A missing or dead poster path leaves a broken-image glyph, so the
+  // tile carries its own fallback and the image fades in over it.
   const poster = item.poster
-    ? `<img src="${escapeAttribute(item.poster)}" alt="" loading="lazy" />`
+    ? `<img src="${escapeAttribute(item.poster)}" alt="" loading="lazy" decoding="async" data-poster />`
     : "";
   const listButton = (list, glyph, label) => {
     const pressed = isInList(state.lists, list, item);
@@ -928,7 +962,8 @@ function cardTemplate(item) {
   };
   return `
     <article class="media-card" data-key="${key}">
-      <div class="poster">
+      <div class="poster${item.poster ? "" : " poster--empty"}">
+        <span class="poster-fallback" aria-hidden="true">${escapeHtml(posterInitials(item.title))}</span>
         ${poster}
         <span class="poster-badge">${escapeHtml(labelFor(item))}</span>
         <span class="score-pill">${formatRating(item.voteAverage)}</span>
