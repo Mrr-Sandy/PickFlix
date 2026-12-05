@@ -818,10 +818,76 @@ function renderRail(container, items, emptyMessage) {
   if (!container) return;
   if (!items?.length) {
     container.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage || "Nothing to show yet.")}</div>`;
+    updateRailControls(container);
     return;
   }
   container.innerHTML = items.map(cardTemplate).join("");
   wireCards(container, items);
+  attachRailControls(container);
+}
+
+/* ------------------------------------------------------------------
+   Rail scrolling
+   A rail is a horizontal scroller. On a touch screen that is obvious,
+   on a desktop with no horizontal wheel it is not, so each rail gets a
+   pair of buttons that page it by roughly one screen of cards.
+   ------------------------------------------------------------------ */
+
+function attachRailControls(rail) {
+  if (!rail || rail.dataset.railControls === "ready") {
+    updateRailControls(rail);
+    return;
+  }
+
+  const section = rail.closest(".rail-section") || rail.parentElement;
+  if (!section) return;
+  section.classList.add("has-rail-controls");
+
+  const label = section.querySelector("h2")?.textContent?.trim() || "titles";
+  const makeButton = (direction) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `rail-control rail-control--${direction}`;
+    button.dataset.railDirection = direction;
+    button.setAttribute(
+      "aria-label",
+      `${direction === "prev" ? "Scroll back through" : "Scroll forward through"} ${label}`
+    );
+    button.innerHTML = `<span aria-hidden="true">${direction === "prev" ? "‹" : "›"}</span>`;
+    button.addEventListener("click", () => scrollRail(rail, direction));
+    section.append(button);
+    return button;
+  };
+
+  makeButton("prev");
+  makeButton("next");
+
+  rail.addEventListener("scroll", () => updateRailControls(rail), { passive: true });
+  window.addEventListener("resize", () => updateRailControls(rail));
+  rail.dataset.railControls = "ready";
+  updateRailControls(rail);
+}
+
+function scrollRail(rail, direction) {
+  if (!rail) return;
+  const card = rail.querySelector(".media-card");
+  const step = card ? card.getBoundingClientRect().width + 14 : 220;
+  const perPage = Math.max(1, Math.floor(rail.clientWidth / step));
+  rail.scrollBy({ left: step * perPage * (direction === "prev" ? -1 : 1), behavior: "smooth" });
+}
+
+function updateRailControls(rail) {
+  const section = rail?.closest(".rail-section") || rail?.parentElement;
+  if (!section) return;
+  const overflowing = rail.scrollWidth - rail.clientWidth > 8;
+  section.classList.toggle("rail-overflowing", overflowing);
+  const atStart = rail.scrollLeft <= 4;
+  const atEnd = rail.scrollLeft >= rail.scrollWidth - rail.clientWidth - 4;
+  section.querySelectorAll("[data-rail-direction]").forEach((button) => {
+    const disabled = !overflowing || (button.dataset.railDirection === "prev" ? atStart : atEnd);
+    button.disabled = disabled;
+    button.setAttribute("aria-hidden", String(!overflowing));
+  });
 }
 
 function wireCards(container, items) {

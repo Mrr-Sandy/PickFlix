@@ -1188,9 +1188,77 @@ main {
 }
 
 .rail-section {
+  position: relative;
   width: min(1240px, 100%);
   margin: 0 auto;
   padding: 0 0 1.8rem clamp(1rem, 2.8vw, 1.8rem);
+}
+
+/* --- rail paging controls --- */
+.rail-control {
+  position: absolute;
+  top: 50%;
+  z-index: 6;
+  display: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 1px solid var(--glass-edge);
+  border-radius: 50%;
+  background-color: var(--glass-base-strong);
+  background-image: linear-gradient(170deg, rgba(255, 255, 255, 0.2), transparent 62%);
+  box-shadow: var(--shadow), var(--glass-inner);
+  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
+  color: var(--text);
+  font-size: 1.4rem;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+
+.rail-control--prev {
+  left: calc(clamp(1rem, 2.8vw, 1.8rem) - 1.3rem);
+}
+
+.rail-control--next {
+  right: -0.6rem;
+}
+
+/* only shown when there is actually something to scroll to */
+.rail-section.rail-overflowing .rail-control {
+  display: grid;
+}
+
+.rail-section:hover .rail-control,
+.rail-section:focus-within .rail-control {
+  opacity: 1;
+}
+
+.rail-control:hover {
+  border-color: var(--glass-edge-strong);
+  transform: translateY(-50%) scale(1.06);
+}
+
+.rail-control:focus-visible {
+  opacity: 1;
+}
+
+/* kept after the hover rules so a disabled end-stop stays hidden */
+.rail-section .rail-control:disabled,
+.rail-section:hover .rail-control:disabled,
+.rail-section:focus-within .rail-control:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* a pointer that cannot hover never reveals them, so leave them out */
+@media (hover: none) {
+  .rail-control {
+    display: none !important;
+  }
 }
 
 .section-heading {
