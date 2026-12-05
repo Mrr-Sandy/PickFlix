@@ -225,7 +225,7 @@ export async function getDetails(item) {
   if (!item) return null;
 
   if (item.source === "anime") {
-    const data = await fetchJson(`${JIKAN_BASE}/anime/${item.id}/full`);
+    const data = await jikanFetch(`${JIKAN_BASE}/anime/${item.id}/full`);
     return normalizeAnime(data.data);
   }
 
@@ -245,12 +245,12 @@ export async function getDetails(item) {
 }
 
 export async function getTopAnime() {
-  const data = await fetchJson(`${JIKAN_BASE}/top/anime?filter=bypopularity&sfw=true&limit=18`);
+  const data = await jikanFetch(`${JIKAN_BASE}/top/anime?filter=bypopularity&sfw=true&limit=18`);
   return normalizeAnimeList(data.data);
 }
 
 export async function getSeasonAnime() {
-  const data = await fetchJson(`${JIKAN_BASE}/seasons/now?sfw=true&limit=24`);
+  const data = await jikanFetch(`${JIKAN_BASE}/seasons/now?sfw=true&limit=24`);
   return normalizeAnimeList(data.data);
 }
 
@@ -259,7 +259,7 @@ export async function searchAnime(query) {
   url.searchParams.set("q", query);
   url.searchParams.set("sfw", "true");
   url.searchParams.set("limit", "12");
-  const data = await fetchJson(url.toString());
+  const data = await jikanFetch(url.toString());
   return normalizeAnimeList(data.data);
 }
 
@@ -272,7 +272,7 @@ async function getAnimeRecommendationsByFilters({ mood = "Curious", genre, ratin
   url.searchParams.set("sort", "asc");
   url.searchParams.set("min_score", String(rating));
   url.searchParams.set("genres", genres.filter(Boolean).join(","));
-  const data = await fetchJson(url.toString());
+  const data = await jikanFetch(url.toString());
   return normalizeAnimeList(data.data);
 }
 
@@ -296,6 +296,46 @@ async function tmdbFetch(path, params = {}, options = {}) {
   }
 
   return fetchJson(url.toString(), { headers }, options);
+}
+
+/* ------------------------------------------------------------------
+   Jikan throttle
+
+   Jikan is a free, unauthenticated API and rate-limits hard: roughly
+   three requests a second and sixty a minute, answering 429 beyond
+   that. PickFlix can fire several anime calls at once (top chart,
+   seasonal, search suggestions, mood recommendations), so they are
+   queued through a single lane with a minimum gap, and a 429 is retried
+   with backoff instead of surfacing as "Request failed: 429".
+   ------------------------------------------------------------------ */
+
+const JIKAN_MIN_GAP_MS = 400;
+const JIKAN_MAX_RETRIES = 3;
+let jikanLane = Promise.resolve();
+let jikanLastCall = 0;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function jikanFetch(url, options = {}) {
+  const run = jikanLane.then(async () => {
+    const gap = Date.now() - jikanLastCall;
+    if (gap < JIKAN_MIN_GAP_MS) await wait(JIKAN_MIN_GAP_MS - gap);
+
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        jikanLastCall = Date.now();
+        return await fetchJson(url, options);
+      } catch (error) {
+        const rateLimited = /\b429\b/.test(String(error?.message));
+        if (!rateLimited || attempt >= JIKAN_MAX_RETRIES) throw error;
+        await wait(JIKAN_MIN_GAP_MS * 2 ** (attempt + 1));
+      }
+    }
+  });
+
+  // One failure must not wedge the lane for every later call.
+  jikanLane = run.catch(() => {});
+  return run;
 }
 
 /* ------------------------------------------------------------------
