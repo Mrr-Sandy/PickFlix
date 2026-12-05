@@ -10,7 +10,7 @@ PickFlix/
 ├── css/
 │   └── styles.css
 ├── js/
-│   ├── api.js
+│   ├── api.js          # TMDB + Jikan, response cache, Jikan throttle
 │   ├── app.js
 │   ├── config.example.js
 │   ├── config.js
@@ -83,6 +83,90 @@ After that, hard refresh the app with `Ctrl + F5`.
 - Search suggestions, top charts, trending, genre filters, rating filters, time filters, mood recommendations, and Surprise Me
 - Trailer embeds through TMDB/Jikan YouTube video keys
 - Adult safety through TMDB `include_adult=false`, Jikan `sfw=true`, and a local keyword filter
+- Dark and light themes, rail paging controls, and poster fallbacks for missing artwork
+- Response caching and a request throttle so repeat views do not re-hit TMDB and Jikan
+
+## Design System
+
+The interface is built on a single glass surface model. Everything that
+sits above the page background uses the same optics, so panels, cards,
+controls and chrome read as one material.
+
+### Tokens
+
+All of it is driven from custom properties on `:root` in `css/styles.css`:
+
+| Group | Properties | Purpose |
+| --- | --- | --- |
+| Tint | `--glass-1` … `--glass-3`, `--glass-base`, `--glass-base-strong` | How opaque a surface is; higher means more raised |
+| Optics | `--blur-sm/md/lg/xl`, `--glass-sat` | Backdrop blur steps and saturation lift |
+| Edges | `--glass-edge`, `--glass-edge-strong`, `--glass-inner`, `--glass-sheen` | The 1px light rim, inner highlight and specular sheen |
+| Depth | `--shadow-soft`, `--shadow`, `--shadow-lift` | Three elevation steps |
+| Ink | `--text`, `--muted`, `--dim` | Text contrast ladder |
+| Accent | `--accent`, `--accent-soft`, `--accent-2`, `--accent-3`, `--accent-glow` | Warm primary, teal secondary, amber highlight |
+| Geometry | `--radius-sm`, `--radius`, `--radius-lg`, `--radius-xl`, `--ease`, `--fast`, `--slow` | Corner scale and motion |
+
+The page background is an ambient aurora field (`body::before`) plus a
+fine grain layer (`body::after`). Blurred panes need something behind
+them to refract, and the grain stops large blurred surfaces banding.
+
+### Adding a surface
+
+Put `class="glass"` on the element, or add its selector to the shared
+rule group that starts at `.glass, .glass-panel, …`. Either way it
+inherits tint, blur, edge, sheen and shadow, and then only needs its own
+geometry:
+
+```css
+/* 1. add the selector to the primitive's two rule groups */
+.glass,
+.glass-panel,
+.my-panel { /* … */ }
+
+.glass::before,
+.glass-panel::before,
+.my-panel::before { /* … */ }
+
+/* 2. then describe only what is specific to it */
+.my-panel {
+  border-radius: var(--radius-xl);
+  padding: 1.15rem;
+}
+```
+
+Do not hand-roll a background: a surface that sets its own colour will
+not follow the theme. Use `.glass--sm` for lighter elevation and
+`.glass--flat` for a surface with no drop shadow.
+
+### Theming
+
+Light mode is a token override on `body.light`, not a set of
+per-component patches. In light, glass becomes a white pane with a dark
+hairline, so any surface built on the primitive flips automatically.
+Only three kinds of rule need a light variant:
+
+1. Scrims that sit over artwork (`.hero::after`, `.details-hero::after`)
+2. Chips rendered on top of posters, which stay dark on both themes
+3. The warm active fills, which need a solid gradient on a pale page
+
+Avoid declaring an alias such as `--glass: var(--glass-base)` on
+`:root`. Custom properties resolve where they are declared, so the alias
+computes once against the dark value and never sees the light override.
+
+### Accessibility
+
+The stylesheet responds to four user preferences:
+
+- `prefers-reduced-motion` stops the aurora drift, hover lifts, poster
+  zoom and specular sweeps
+- `prefers-contrast: more` firms up edges, raises muted ink and drops
+  the grain
+- `prefers-reduced-transparency` makes the panes effectively opaque
+- `@supports not (backdrop-filter)` falls back to near-opaque tints, so
+  text keeps its contrast where blur is unsupported
+
+Focus rings are a solid accent outline plus a halo rather than a
+translucent ring, which disappears against glass.
 
 ## Firestore Rules Starter
 
