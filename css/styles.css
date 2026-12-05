@@ -1286,16 +1286,47 @@ main {
   opacity: 1;
 }
 
-.media-card:hover .poster img {
+.media-card:hover .poster img,
+.media-card:focus-within .poster img {
   transform: scale(1.06);
 }
 
-.media-card button {
+/* The title button is the card's only primary control. Its ::after
+   stretches over the whole card, so the card reads as one target
+   without nesting buttons inside an element that claims to be one. */
+.card-open {
   width: 100%;
+  padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
+  font: inherit;
   text-align: left;
+}
+
+.card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.card-open:focus-visible {
+  outline: none;
+}
+
+/* focus moves to the card frame, which is what the user sees */
+.media-card:has(.card-open:focus-visible) {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+  box-shadow: var(--shadow-lift), 0 0 0 5px rgba(34, 211, 182, 0.2);
+}
+
+/* actions sit above the stretched target so they stay clickable */
+.card-actions {
+  position: relative;
+  z-index: 2;
 }
 
 .poster {
@@ -1362,14 +1393,17 @@ main {
 }
 
 .card-copy h3 {
-  display: -webkit-box;
   min-height: 2.35rem;
   margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.32;
+}
+
+.card-copy h3 .card-open {
+  display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 0.96rem;
-  line-height: 1.32;
 }
 
 .card-copy p {

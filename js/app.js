@@ -828,31 +828,22 @@ function wireCards(container, items) {
   container.querySelectorAll(".media-card").forEach((card) => {
     const item = items.find((entry) => mediaKey(entry) === card.dataset.key);
     if (!item) return;
+    // The title button stretches over the card through CSS, so the card
+    // itself stays a plain container instead of a button wrapping buttons.
     const openButton = card.querySelector("[data-open]");
-    if (openButton) {
-      openButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        openDetails(item);
-      });
-    }
-    card.addEventListener("click", () => openDetails(item));
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
-    card.addEventListener("keydown", (event) => {
-      if (event.target !== card) return;
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openDetails(item);
-      }
-    });
+    openButton?.addEventListener("click", () => openDetails(item));
+
     card.querySelectorAll("[data-list]").forEach((button) => {
       button.addEventListener("click", async (event) => {
         event.stopPropagation();
         const list = button.dataset.list;
         state.lists = toggleList(state.lists, list, item);
+        const nowInList = isInList(state.lists, list, item);
+        button.setAttribute("aria-pressed", String(nowInList));
+        button.classList.toggle("active", nowInList);
         renderPersonalSections();
         renderHomeCollections();
-        showToast(isInList(state.lists, list, item) ? `Added to ${listLabel(list)}.` : `Removed from ${listLabel(list)}.`);
+        showToast(nowInList ? `Added to ${listLabel(list)}.` : `Removed from ${listLabel(list)}.`);
         void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
       });
     });
@@ -863,24 +854,26 @@ function cardTemplate(item) {
   const key = mediaKey(item);
   const title = escapeHtml(item.title);
   const poster = item.poster
-    ? `<img src="${escapeAttribute(item.poster)}" alt="${title} poster" loading="lazy" />`
+    ? `<img src="${escapeAttribute(item.poster)}" alt="" loading="lazy" />`
     : "";
+  const listButton = (list, glyph, label) => {
+    const pressed = isInList(state.lists, list, item);
+    return `<button type="button" data-list="${list}" class="${pressed ? "active" : ""}" aria-pressed="${pressed}" title="${label}" aria-label="${label} ${title}">${glyph}</button>`;
+  };
   return `
     <article class="media-card" data-key="${key}">
-      <button type="button" data-open aria-label="Open ${title}">
-        <div class="poster">
-          ${poster}
-          <span class="poster-badge">${escapeHtml(labelFor(item))}</span>
-          <span class="score-pill">${formatRating(item.voteAverage)}</span>
-        </div>
-      </button>
+      <div class="poster">
+        ${poster}
+        <span class="poster-badge">${escapeHtml(labelFor(item))}</span>
+        <span class="score-pill">${formatRating(item.voteAverage)}</span>
+      </div>
       <div class="card-copy">
-        <h3>${title}</h3>
+        <h3><button class="card-open" type="button" data-open>${title}</button></h3>
         <p>${escapeHtml(item.overview || "No overview available.")}</p>
-        <div class="card-actions" aria-label="Save actions for ${title}">
-          <button type="button" data-list="favorites" class="${isInList(state.lists, "favorites", item) ? "active" : ""}" title="Favorite" aria-label="Favorite ${title}">♥</button>
-          <button type="button" data-list="watchLater" class="${isInList(state.lists, "watchLater", item) ? "active" : ""}" title="Watch later" aria-label="Watch later ${title}">+</button>
-          <button type="button" data-list="continueWatching" class="${isInList(state.lists, "continueWatching", item) ? "active" : ""}" title="Continue watching" aria-label="Continue watching ${title}">▶</button>
+        <div class="card-actions" role="group" aria-label="Save actions for ${title}">
+          ${listButton("favorites", "♥", "Favorite")}
+          ${listButton("watchLater", "+", "Watch later")}
+          ${listButton("continueWatching", "▶", "Continue watching")}
         </div>
       </div>
     </article>
@@ -977,7 +970,15 @@ function navigate(route, updateHash = true) {
   }
   state.route = normalized;
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.dataset.page === normalized));
-  document.querySelectorAll("[data-route]").forEach((link) => link.classList.toggle("active", link.dataset.route === normalized));
+  document.querySelectorAll("[data-route]").forEach((link) => {
+    const isActive = link.dataset.route === normalized;
+    link.classList.toggle("active", isActive);
+    if (isActive) {
+      link.setAttribute("aria-current", "page");
+    } else {
+      link.removeAttribute("aria-current");
+    }
+  });
   placeRecommendationBlock();
   syncRecommendationMediaType(normalized);
   if (updateHash) window.location.hash = normalized;
