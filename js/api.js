@@ -127,10 +127,12 @@ export async function getHomeCollections() {
   return { trending, movies, tv, recommendation, anime };
 }
 
-export async function getTrending(timeWindow = "day") {
-  const data = await tmdbFetch(`/trending/all/${timeWindow}`, {
-    language: appConfig.language,
-  });
+export async function getTrending(timeWindow = "day", { fresh = false } = {}) {
+  const data = await tmdbFetch(
+    `/trending/all/${timeWindow}`,
+    { language: appConfig.language },
+    { cache: !fresh }
+  );
   return normalizeTmdbList(data.results).filter((item) => item.mediaType !== "person");
 }
 
@@ -274,7 +276,7 @@ async function getAnimeRecommendationsByFilters({ mood = "Curious", genre, ratin
   return normalizeAnimeList(data.data);
 }
 
-async function tmdbFetch(path, params = {}) {
+async function tmdbFetch(path, params = {}, options = {}) {
   if (!hasTmdbCredentials()) {
     throw new Error("TMDB credentials are missing. Add them in js/config.js.");
   }
@@ -293,15 +295,95 @@ async function tmdbFetch(path, params = {}) {
     headers.Authorization = `Bearer ${appConfig.tmdbReadAccessToken}`;
   }
 
-  return fetchJson(url.toString(), { headers });
+  return fetchJson(url.toString(), { headers }, options);
 }
 
-async function fetchJson(url, options = {}) {
-  const response = await fetch(url, options);
-  if (!response.ok) {
-    throw new Error(`Request failed: ${response.status} ${response.statusText}`);
+/* ------------------------------------------------------------------
+   Response cache
+
+   Navigating between Home, Movies, Series and Anime re-runs the same
+   discover and top-chart calls, and TMDB counts every one of them. A
+   short-lived cache keyed on the full URL serves repeat views from
+   memory, and in-flight requests are shared so two callers asking for
+   the same URL at once make one request, not two.
+
+   Entries also land in sessionStorage so a reload inside the same tab
+   starts warm. Anything older than CACHE_TTL_MS is treated as missing.
+   ------------------------------------------------------------------ */
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_PREFIX = "pickflix.cache.";
+const memoryCache = new Map();
+const inFlight = new Map();
+
+function cacheRead(key) {
+  const hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  if (hit) memoryCache.delete(key);
+
+  try {
+    const raw = sessionStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.at >= CACHE_TTL_MS) {
+      sessionStorage.removeItem(CACHE_PREFIX + key);
+      return null;
+    }
+    memoryCache.set(key, parsed);
+    return parsed.value;
+  } catch {
+    return null;
   }
-  return response.json();
+}
+
+function cacheWrite(key, value) {
+  const entry = { at: Date.now(), value };
+  memoryCache.set(key, entry);
+  try {
+    sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
+  } catch {
+    // Quota or a private-mode storage block: memory alone is fine.
+  }
+}
+
+export function clearApiCache() {
+  memoryCache.clear();
+  inFlight.clear();
+  try {
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith(CACHE_PREFIX))
+      .forEach((key) => sessionStorage.removeItem(key));
+  } catch {
+    // Nothing to clear if storage is unavailable.
+  }
+}
+
+async function fetchJson(url, options = {}, { cache = true } = {}) {
+  if (cache) {
+    const cached = cacheRead(url);
+    if (cached) return cached;
+    const pending = inFlight.get(url);
+    if (pending) return pending;
+  }
+
+  const request = (async () => {
+    const response = await fetch(url, options);
+    if (!response.ok) {
+      throw new Error(`Request failed: ${response.status} ${response.statusText}`);
+    }
+    const data = await response.json();
+    if (cache) cacheWrite(url, data);
+    return data;
+  })();
+
+  if (!cache) return request;
+
+  inFlight.set(url, request);
+  try {
+    return await request;
+  } finally {
+    inFlight.delete(url);
+  }
 }
 
 function normalizeTmdbList(list = [], fallbackType = "movie") {

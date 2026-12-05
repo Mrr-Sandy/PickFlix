@@ -1,4 +1,5 @@
 import {
+  clearApiCache,
   customPopularityScore,
   genreMap,
   getBecauseYouWatched,
@@ -246,7 +247,7 @@ function setupUi() {
 
   els.applyFilters.addEventListener("click", refreshRecommendations);
   document.querySelectorAll("[data-refresh]").forEach((button) => {
-    button.addEventListener("click", loadTrending);
+    button.addEventListener("click", () => loadTrending({ fresh: true }));
   });
 
   els.copyFriendCode.addEventListener("click", async () => {
@@ -274,6 +275,7 @@ function setupUi() {
 
   els.clearLocalData.addEventListener("click", () => {
     clearLocalLists(state.user?.uid);
+    clearApiCache();
     state.lists = getEmptyLists();
     renderPersonalSections();
     void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
@@ -283,6 +285,7 @@ function setupUi() {
   els.safeModeToggle.checked = Boolean(appConfig.safeMode);
   els.safeModeToggle.addEventListener("change", async (event) => {
     appConfig.safeMode = event.target.checked;
+    clearApiCache();
     showToast(appConfig.safeMode ? "Strict safety filter enabled." : "Strict safety filter relaxed.");
     renderSkeletons();
     await loadInitialData();
@@ -483,10 +486,11 @@ async function loadCatalogPages() {
   renderGrid(els.animeGrid, anime, "Seasonal anime could not be loaded right now.");
 }
 
-async function loadTrending() {
+async function loadTrending({ fresh = false } = {}) {
   renderSkeletonRail(els.trendingRail, 8);
   try {
-    state.collections.trending = await getTrending();
+    // "Refresh" has to mean refresh, so it bypasses the response cache.
+    state.collections.trending = await getTrending("day", { fresh });
     renderRail(els.trendingRail, state.collections.trending, "Add a TMDB key to load trending titles.");
     renderHero(state.collections.trending[0]);
   } catch (error) {
