@@ -122,6 +122,7 @@ function cacheElements() {
     "animeGrid",
     "recoBlock",
     "detailsPage",
+    "routeAnnouncer",
     "dashboardName",
     "historyCount",
     "favoriteCount",
@@ -700,6 +701,8 @@ async function openDetails(item) {
       </article>
     </section>
   `;
+  focusPageHeading("details");
+  announce(`${item.title}, details`);
 
   try {
     const details = await getDetails(item);
@@ -715,6 +718,10 @@ function renderDetails(item) {
   const trailerEmbedUrl = trailer ? buildYouTubeEmbedUrl(trailer) : "";
   const genres = item.genres?.length ? item.genres.join(", ") : labelFor(item);
   const isWatched = isInList(state.lists, "history", item) && !isInList(state.lists, "continueWatching", item);
+  // This render replaces the markup focus is sitting in, which would
+  // drop the caret back to the top of the document. Only re-place it if
+  // the user has not already moved focus somewhere else.
+  const keepFocus = els.detailsPage.contains(document.activeElement) || document.activeElement === document.body;
   wireDetailsBack();
   els.detailsPage.innerHTML = `
     <section class="details-hero">
@@ -782,6 +789,7 @@ function renderDetails(item) {
     }
   `;
 
+  if (keepFocus) focusPageHeading("details");
   wireDetailsActions(item);
   if (item.recommendations?.length) {
     renderRail(document.getElementById("detailsRecommendations"), item.recommendations, "");
@@ -813,6 +821,8 @@ const routeLabels = {
   tv: "Series",
   anime: "Anime",
   profile: "Profile",
+  auth: "Sign in",
+  details: "Details",
 };
 
 function wireDetailsActions(item) {
@@ -1261,7 +1271,8 @@ function navigate(route, updateHash = true) {
     navigate("home", updateHash);
     return;
   }
-  if (normalized !== state.route) {
+  const changed = normalized !== state.route;
+  if (changed) {
     // Remember where the user was so going back does not dump them at
     // the top of a rail page they had scrolled halfway down.
     scrollMemory.set(state.route, window.scrollY);
@@ -1282,6 +1293,42 @@ function navigate(route, updateHash = true) {
   syncRecommendationMediaType(normalized);
   if (updateHash) window.location.hash = normalized;
   restoreScroll(normalized);
+  if (changed) {
+    // A hash change swaps the whole view but leaves focus on the link
+    // that was clicked, so a keyboard or screen-reader user is still
+    // parked in the header with no idea the page moved.
+    announce(`${routeLabels[normalized] || "Page"}`);
+    // The details view writes its own markup after this call, so it
+    // takes focus once that markup exists.
+    if (normalized !== "details") focusPageHeading(normalized);
+  }
+}
+
+// Skips the very first render: nobody has interacted yet, and stealing
+// focus on load is worse than leaving it at the top of the document.
+let routeFocusArmed = false;
+
+function focusPageHeading(route) {
+  if (!routeFocusArmed) {
+    routeFocusArmed = true;
+    return;
+  }
+  const heading = document.querySelector(`.page[data-page="${route}"] h1`);
+  if (!heading) return;
+  heading.setAttribute("tabindex", "-1");
+  // preventScroll keeps the position restoreScroll just set.
+  heading.focus({ preventScroll: true });
+}
+
+function announce(message) {
+  const region = els.routeAnnouncer;
+  if (!region) return;
+  // Clearing first makes the region fire again when the same text
+  // repeats, which assistive tech otherwise treats as no change.
+  region.textContent = "";
+  window.setTimeout(() => {
+    region.textContent = message;
+  }, 60);
 }
 
 const scrollMemory = new Map();

@@ -2452,3 +2452,30 @@ body.light .user-avatar {
     opacity: 0.55;
   }
 }
+
+/* Screen-reader-only live region: present to assistive tech, invisible
+   on screen, and clipped so it never adds scroll. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Route changes move focus to the page heading. Mouse users should not
+   see a ring for that, keyboard users still get one if they tab back. */
+.page h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.page h1[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 8px;
+  border-radius: var(--radius-sm);
+}
