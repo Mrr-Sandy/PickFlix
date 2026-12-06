@@ -490,15 +490,103 @@ async function loadInitialData() {
   }
 }
 
+/* ------------------------------------------------------------------
+   Catalog paging
+
+   The catalog pages showed one page of results and stopped: twenty
+   movies, twenty series, twenty-four anime, with no way to reach the
+   rest of a chart that runs to hundreds. Each page keeps its own cursor
+   and appends.
+   ------------------------------------------------------------------ */
+
+const catalogs = {
+  movies: {
+    grid: "moviesGrid",
+    fetch: (page) => (hasTmdbCredentials() ? getPopularMovies(page) : emptyPage()),
+    empty: () => tmdbEmptyMessage("load live movie charts"),
+    label: "movies",
+  },
+  tv: {
+    grid: "tvGrid",
+    fetch: (page) => (hasTmdbCredentials() ? getPopularTv(page) : emptyPage()),
+    empty: () => tmdbEmptyMessage("load live TV charts"),
+    label: "series",
+  },
+  anime: {
+    grid: "animeGrid",
+    fetch: (page) => getSeasonAnime(page),
+    empty: () => "Seasonal anime could not be loaded right now.",
+    label: "anime",
+  },
+};
+
+const catalogState = {};
+
+function emptyPage() {
+  return Promise.resolve({ items: [], hasMore: false });
+}
+
 async function loadCatalogPages() {
-  const [movies, tv, anime] = await Promise.all([
-    hasTmdbCredentials() ? getPopularMovies() : Promise.resolve([]),
-    hasTmdbCredentials() ? getPopularTv() : Promise.resolve([]),
-    getSeasonAnime(),
-  ]);
-  renderGrid(els.moviesGrid, movies, tmdbEmptyMessage("load live movie charts"));
-  renderGrid(els.tvGrid, tv, tmdbEmptyMessage("load live TV charts"));
-  renderGrid(els.animeGrid, anime, "Seasonal anime could not be loaded right now.");
+  await Promise.all(Object.keys(catalogs).map((name) => loadCatalogPage(name, { reset: true })));
+}
+
+async function loadCatalogPage(name, { reset = false } = {}) {
+  const config = catalogs[name];
+  if (!config) return;
+  const current = catalogState[name] || { items: [], page: 0, hasMore: true, loading: false };
+  if (current.loading) return;
+  if (reset) {
+    current.items = [];
+    current.page = 0;
+    current.hasMore = true;
+  }
+  if (!current.hasMore && !reset) return;
+
+  current.loading = true;
+  catalogState[name] = current;
+  renderCatalogMore(name);
+
+  try {
+    const result = await config.fetch(current.page + 1);
+    const incoming = Array.isArray(result) ? result : result.items;
+    const seen = new Set(current.items.map(mediaKey));
+    current.items = current.items.concat(incoming.filter((item) => !seen.has(mediaKey(item))));
+    current.page += 1;
+    current.hasMore = Array.isArray(result) ? false : Boolean(result.hasMore);
+    renderGrid(els[config.grid], current.items, config.empty());
+  } catch (error) {
+    current.hasMore = false;
+    if (!current.items.length) renderGrid(els[config.grid], [], error.message);
+  } finally {
+    current.loading = false;
+    renderCatalogMore(name);
+  }
+}
+
+function renderCatalogMore(name) {
+  const config = catalogs[name];
+  const grid = els[config.grid];
+  const page = grid?.parentElement;
+  if (!grid || !page) return;
+
+  let button = page.querySelector(`[data-load-more="${name}"]`);
+  const state = catalogState[name] || {};
+  const needed = Boolean(state.items?.length) && state.hasMore !== false;
+
+  if (!needed && !state.loading) {
+    button?.remove();
+    return;
+  }
+  if (!button) {
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button load-more";
+    button.dataset.loadMore = name;
+    button.addEventListener("click", () => loadCatalogPage(name));
+    grid.insertAdjacentElement("afterend", button);
+  }
+  button.disabled = Boolean(state.loading);
+  button.textContent = state.loading ? "Loading..." : `Load more ${config.label}`;
 }
 
 async function loadTrending({ fresh = false } = {}) {

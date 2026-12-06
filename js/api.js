@@ -124,7 +124,11 @@ export async function getHomeCollections() {
     getTopAnime(),
   ]);
 
-  return { trending, movies, tv, recommendation, anime };
+  return { trending, movies: pageItems(movies), tv: pageItems(tv), recommendation, anime };
+}
+
+function pageItems(result) {
+  return Array.isArray(result) ? result : result?.items || [];
 }
 
 export async function getTrending(timeWindow = "day", { fresh = false } = {}) {
@@ -136,19 +140,27 @@ export async function getTrending(timeWindow = "day", { fresh = false } = {}) {
   return normalizeTmdbList(data.results).filter((item) => item.mediaType !== "person");
 }
 
-export async function getPopularMovies() {
+export async function getPopularMovies(page = 1) {
   const data = await tmdbFetch("/movie/popular", {
     language: appConfig.language,
     region: appConfig.region,
+    page: String(page),
   });
-  return normalizeTmdbList(data.results, "movie");
+  return {
+    items: normalizeTmdbList(data.results, "movie"),
+    hasMore: page < Number(data.total_pages || 1),
+  };
 }
 
-export async function getPopularTv() {
+export async function getPopularTv(page = 1) {
   const data = await tmdbFetch("/tv/popular", {
     language: appConfig.language,
+    page: String(page),
   });
-  return normalizeTmdbList(data.results, "tv");
+  return {
+    items: normalizeTmdbList(data.results, "tv"),
+    hasMore: page < Number(data.total_pages || 1),
+  };
 }
 
 export async function searchTmdbMulti(query) {
@@ -249,9 +261,12 @@ export async function getTopAnime() {
   return normalizeAnimeList(data.data);
 }
 
-export async function getSeasonAnime() {
-  const data = await jikanFetch(`${JIKAN_BASE}/seasons/now?sfw=true&limit=24`);
-  return normalizeAnimeList(data.data);
+export async function getSeasonAnime(page = 1) {
+  const data = await jikanFetch(`${JIKAN_BASE}/seasons/now?sfw=true&limit=24&page=${page}`);
+  return {
+    items: normalizeAnimeList(data.data),
+    hasMore: Boolean(data.pagination?.has_next_page),
+  };
 }
 
 export async function searchAnime(query) {
