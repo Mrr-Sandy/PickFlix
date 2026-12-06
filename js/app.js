@@ -790,9 +790,7 @@ function renderHero(item) {
 function renderPersonalSections() {
   const friendCode = currentFriendCode();
   els.dashboardName.textContent = state.profile?.displayName || state.user?.displayName || "viewer";
-  els.historyCount.textContent = String(state.lists.history.length);
-  els.favoriteCount.textContent = String(state.lists.favorites.length);
-  els.watchLaterCount.textContent = String(state.lists.watchLater.length);
+  updateListCounts();
   els.profileName.textContent = state.profile?.displayName || state.user?.displayName || "Guest Viewer";
   els.profileEmail.textContent = state.user?.email || "Not signed in";
   els.friendCode.textContent = friendCode;
@@ -810,12 +808,46 @@ function renderPersonalSections() {
     ? state.profile?.syncWarning || "Firebase sync is active for this browser session."
     : "Guest mode stores lists in this browser. Firebase sync starts after login.";
 
-  renderRail(els.historyRail, state.lists.history, "Watched titles will appear here after you open or mark them watched.");
-  renderRail(els.continueRail, state.lists.continueWatching, "Open a title to start a continue watching row.");
-  renderRail(els.watchLaterRail, state.lists.watchLater, "Save movies, series, or anime here.");
-  renderRail(els.favoritesRail, state.lists.favorites, "Favorite titles to shape your taste profile.");
+  Object.keys(listRails).forEach(renderListRail);
   loadBecauseYouWatched();
   loadFriendBecauseWatched();
+}
+
+const listRails = {
+  history: {
+    el: "historyRail",
+    empty: "Watched titles will appear here after you open or mark them watched.",
+  },
+  continueWatching: {
+    el: "continueRail",
+    empty: "Open a title to start a continue watching row.",
+  },
+  watchLater: { el: "watchLaterRail", empty: "Save movies, series, or anime here." },
+  favorites: { el: "favoritesRail", empty: "Favorite titles to shape your taste profile." },
+};
+
+function renderListRail(list) {
+  const rail = listRails[list];
+  if (rail) renderRail(els[rail.el], state.lists[list], rail.empty);
+}
+
+function updateListCounts() {
+  els.historyCount.textContent = String(state.lists.history.length);
+  els.favoriteCount.textContent = String(state.lists.favorites.length);
+  els.watchLaterCount.textContent = String(state.lists.watchLater.length);
+}
+
+/* A title can be on screen in several rails at once, so toggling it has
+   to update every copy. Walking the cards that already exist is far
+   cheaper than re-rendering each rail: the rails hold the same items
+   either way, only the button state differs. */
+function syncListButtons(item) {
+  const key = mediaKey(item);
+  document.querySelectorAll(`.media-card[data-key="${CSS.escape(key)}"] [data-list]`).forEach((button) => {
+    const pressed = isInList(state.lists, button.dataset.list, item);
+    button.setAttribute("aria-pressed", String(pressed));
+    button.classList.toggle("active", pressed);
+  });
 }
 
 function currentFriendCode() {
@@ -998,10 +1030,11 @@ function wireCards(container, items) {
         const list = button.dataset.list;
         state.lists = toggleList(state.lists, list, item);
         const nowInList = isInList(state.lists, list, item);
-        button.setAttribute("aria-pressed", String(nowInList));
-        button.classList.toggle("active", nowInList);
-        renderPersonalSections();
-        renderHomeCollections();
+        // Only the rail whose membership changed is rebuilt; every other
+        // copy of this card just has its buttons re-synced.
+        syncListButtons(item);
+        updateListCounts();
+        renderListRail(list);
         showToast(nowInList ? `Added to ${listLabel(list)}.` : `Removed from ${listLabel(list)}.`);
         void persistLists({ uid: state.user?.uid, lists: state.lists }).catch(handleListSyncError);
       });
