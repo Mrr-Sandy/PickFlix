@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "check": "node --check js/app.js && node --check js/firebase-service.js && node --check js/storage.js",
+    "test": "node --import ./tests/register.mjs --test tests/storage.test.mjs tests/api.test.mjs",
     "test:rules": "firebase emulators:exec --project demo-pickflix-rules-test --only firestore \"node --test tests/firestore-rules.test.mjs\""
   },
   "devDependencies": {

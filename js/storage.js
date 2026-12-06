@@ -90,6 +90,10 @@ export async function flushLists() {
 export function addToList(lists, listName, item) {
   const next = normalizeLists(lists);
   const media = toStoredMedia(item);
+  // An item with no id cannot be keyed. Pushing the null that
+  // toStoredMedia returns for one put a hole in the list that made
+  // every later mediaKey call throw.
+  if (!media) return next;
   next[listName] = [media, ...next[listName].filter((entry) => mediaKey(entry) !== mediaKey(media))].slice(0, MAX_ITEMS);
   return next;
 }

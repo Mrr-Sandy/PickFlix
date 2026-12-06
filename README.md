@@ -56,6 +56,31 @@ python -m http.server 5173
 
 Then open `http://localhost:5173`.
 
+## Tests
+
+```bash
+npm run check   # syntax check, no dependencies needed
+npm test        # unit tests for js/storage.js and js/api.js
+```
+
+`npm test` uses the Node test runner and touches no network: `fetch` is
+replaced per test with a canned responder, and `localStorage` /
+`sessionStorage` come from `tests/stubs/web-storage.mjs`.
+
+Two imports only a browser can resolve are swapped out by a resolve hook
+in `tests/loader.mjs`, registered through `tests/register.mjs`:
+
+| Import | Stub | Why |
+| --- | --- | --- |
+| `./config.js` | `tests/stubs/config.mjs` | the real one is gitignored because it holds API keys |
+| `./firebase-service.js` | `tests/stubs/firebase-service.mjs` | it loads the Firebase SDK from `https:` URLs |
+
+The Firebase stub records every `saveUserLists` call, which is how the
+debounced list sync is tested without a project.
+
+`npm run test:rules` is separate: it needs the Firebase emulator and the
+dependencies in `package.json`.
+
 ## TMDB Troubleshooting
 
 If the browser shows `Failed to fetch` even after adding the key, test DNS and connectivity:
