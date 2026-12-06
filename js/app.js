@@ -219,10 +219,12 @@ function setupUi() {
         renderSuggestions([]);
         return;
       }
+      const token = nextSearchToken("suggest");
       try {
-        renderSuggestions((await searchEverything(query)).slice(0, 6));
+        const results = (await searchEverything(query)).slice(0, 6);
+        if (isCurrentSearch("suggest", token)) renderSuggestions(results);
       } catch (error) {
-        renderSuggestions([]);
+        if (isCurrentSearch("suggest", token)) renderSuggestions([]);
       }
     }, 260)
   );
@@ -533,17 +535,38 @@ async function refreshRecommendations() {
   }
 }
 
+/* Search responses can land out of order. TMDB and Jikan are fetched in
+   parallel and Jikan is queued behind a 400ms throttle, so a short query
+   typed first can easily resolve after the longer one that replaced it
+   and overwrite the newer results. Each search takes a token and only
+   renders if it is still the latest for its target. */
+
+const searchTokens = { suggest: 0, results: 0 };
+
+function nextSearchToken(target) {
+  searchTokens[target] += 1;
+  return searchTokens[target];
+}
+
+function isCurrentSearch(target, token) {
+  return searchTokens[target] === token;
+}
+
 async function runSearch(query) {
   const trimmed = query.trim();
   if (!trimmed) return;
   renderSuggestions([]);
+  nextSearchToken("suggest");
   els.searchResultsSection.hidden = false;
   renderSkeletonRail(els.searchResults, 6);
 
+  const token = nextSearchToken("results");
   try {
     const results = await searchEverything(trimmed);
+    if (!isCurrentSearch("results", token)) return;
     renderRail(els.searchResults, results, "No safe results found for that search.");
   } catch (error) {
+    if (!isCurrentSearch("results", token)) return;
     renderRail(els.searchResults, [], error.message);
   }
 }
