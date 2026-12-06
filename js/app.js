@@ -32,6 +32,7 @@ import {
 import {
   addToList,
   clearLocalLists,
+  flushLists,
   getEmptyLists,
   isInList,
   loadLocalLists,
@@ -40,8 +41,9 @@ import {
   persistLists,
   removeFromList,
   saveLocalLists,
+  setListSyncErrorHandler,
   toggleList,
-} from "./storage.js?v=20260506-8";
+} from "./storage.js?v=20261206-1";
 
 const state = {
   route: "auth",
@@ -155,6 +157,14 @@ function cacheElements() {
 
 function setupUi() {
   scheduleRecommendationRefresh = debounce(() => refreshRecommendations(), 350);
+
+  // Remote list writes are debounced, so a tab being hidden or closed
+  // has to push whatever is still pending.
+  setListSyncErrorHandler(handleListSyncError);
+  window.addEventListener("pagehide", () => void flushLists());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void flushLists();
+  });
 
   window.addEventListener("hashchange", () => navigateFromHash());
 

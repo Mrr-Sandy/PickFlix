@@ -40,14 +40,51 @@ export function mergeLists(localLists, remoteLists) {
   };
 }
 
+/* ------------------------------------------------------------------
+   List persistence
+
+   Local storage is written straight away so nothing can be lost, but
+   the Firestore write is coalesced. Every toggle used to cost a setDoc,
+   a profile read and a friend-profile write, so favouriting five titles
+   in a row billed fifteen operations to save a state that only the last
+   one describes.
+   ------------------------------------------------------------------ */
+
+const REMOTE_SYNC_DELAY_MS = 1200;
+let pendingRemote = null;
+let remoteTimer = null;
+let onSyncError = null;
+
+export function setListSyncErrorHandler(handler) {
+  onSyncError = typeof handler === "function" ? handler : null;
+}
+
 export async function persistLists({ uid, lists }) {
   const normalized = normalizeLists(lists);
-  if (uid) {
-    saveLocalLists(normalized, uid);
-    await saveUserLists(uid, normalized);
-    return;
+  saveLocalLists(normalized, uid || "");
+  if (!uid) return;
+
+  // Only the newest snapshot is ever sent; earlier ones are supersets
+  // of nothing the server needs.
+  pendingRemote = { uid, lists: normalized };
+  if (remoteTimer) clearTimeout(remoteTimer);
+  remoteTimer = setTimeout(() => void flushLists(), REMOTE_SYNC_DELAY_MS);
+}
+
+export async function flushLists() {
+  if (remoteTimer) {
+    clearTimeout(remoteTimer);
+    remoteTimer = null;
   }
-  saveLocalLists(normalized);
+  const payload = pendingRemote;
+  pendingRemote = null;
+  if (!payload) return;
+
+  try {
+    await saveUserLists(payload.uid, payload.lists);
+  } catch (error) {
+    onSyncError?.(error);
+  }
 }
 
 export function addToList(lists, listName, item) {
