@@ -169,6 +169,14 @@ function setupUi() {
 
   window.addEventListener("hashchange", () => navigateFromHash());
 
+  // Coming back from a dead connection should not need six separate
+  // clicks on six separate rows.
+  window.addEventListener("online", () => {
+    if (!failedLoaders.size) return;
+    showToast("Back online. Retrying what failed.");
+    retryFailedLoaders();
+  });
+
   document.querySelectorAll("[data-route]").forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
@@ -485,7 +493,13 @@ async function loadInitialData() {
     await loadBecauseYouWatched();
   } catch (error) {
     renderHomeCollections();
-    showToast(error.message);
+    // The home collections are fetched with Promise.all, so one dead
+    // endpoint leaves every row empty. A toast for that disappears in a
+    // few seconds and leaves no way back, so each row that came back
+    // with nothing gets its own retry instead.
+    [els.trendingRail, els.recommendationRail, els.movieRail, els.tvRail, els.animeRail].forEach((rail) => {
+      if (rail && !rail.querySelector(".media-card")) renderError(rail, error, () => loadInitialData());
+    });
   } finally {
     placeRecommendationBlock();
   }
@@ -557,7 +571,7 @@ async function loadCatalogPage(name, { reset = false } = {}) {
     renderGrid(els[config.grid], current.items, config.empty());
   } catch (error) {
     current.hasMore = false;
-    if (!current.items.length) renderGrid(els[config.grid], [], error.message);
+    if (!current.items.length) renderError(els[config.grid], error, () => loadCatalogPage(name, { reset: true }));
   } finally {
     current.loading = false;
     renderCatalogMore(name);
@@ -598,7 +612,7 @@ async function loadTrending({ fresh = false } = {}) {
     renderRail(els.trendingRail, state.collections.trending, "Add a TMDB key to load trending titles.");
     renderHero(state.collections.trending[0]);
   } catch (error) {
-    renderRail(els.trendingRail, [], error.message);
+    renderError(els.trendingRail, error, () => loadTrending({ fresh }));
   }
 }
 
@@ -630,7 +644,7 @@ async function refreshRecommendations() {
       emptyMessage
     );
   } catch (error) {
-    renderRail(els.recommendationRail, [], error.message);
+    renderError(els.recommendationRail, error, () => refreshRecommendations());
   }
 }
 
@@ -666,7 +680,7 @@ async function runSearch(query) {
     renderRail(els.searchResults, results, "No safe results found for that search.");
   } catch (error) {
     if (!isCurrentSearch("results", token)) return;
-    renderRail(els.searchResults, [], error.message);
+    renderError(els.searchResults, error, () => runSearch(trimmed));
   }
 }
 
@@ -975,7 +989,7 @@ async function loadBecauseYouWatched() {
     const recommendations = await getBecauseYouWatched(seed);
     renderRail(els.becauseRail, recommendations, "No recommendations found from that watch yet.");
   } catch (error) {
-    renderRail(els.becauseRail, [], error.message);
+    renderError(els.becauseRail, error, () => loadBecauseYouWatched());
   }
 }
 
@@ -1002,8 +1016,84 @@ async function loadFriendBecauseWatched() {
     const recommendations = await getBecauseYouWatched(seed);
     renderRail(els.friendBecauseRail, recommendations, "No recommendations found from your friend's watch yet.");
   } catch (error) {
-    renderRail(els.friendBecauseRail, [], error.message);
+    renderError(els.friendBecauseRail, error, () => loadFriendBecauseWatched());
   }
+}
+
+/* ------------------------------------------------------------------
+   Failed loads
+   A failed row used to print the raw throw -- "Request failed: 500" --
+   into the same dashed box as "nothing here yet", with no way to try
+   again short of reloading the whole app. Errors now get their own
+   state: plain wording, and a button that re-runs the exact loader
+   that failed.
+------------------------------------------------------------------ */
+
+// Container -> the loader to re-run, so a reconnect can retry every
+// failed row at once instead of one click at a time.
+const failedLoaders = new Map();
+
+function describeError(error) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { title: "You are offline", detail: "This row will load again when the connection is back." };
+  }
+  const message = String(error?.message || "");
+  const status = /Request failed:\s*(\d{3})/.exec(message);
+  if (status) {
+    const code = Number(status[1]);
+    if (code === 401 || code === 403) return { title: "The source refused the request", detail: "The API key is missing or no longer valid." };
+    if (code === 404) return { title: "Nothing came back", detail: "The source has no results for this one." };
+    if (code === 429) return { title: "Too many requests", detail: "The source is rate limiting us. Give it a moment." };
+    if (code >= 500) return { title: "The source is having trouble", detail: `It answered with ${code}. That is on their end, not yours.` };
+    return { title: "That request did not go through", detail: `The source answered with ${code}.` };
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return { title: "Could not reach the source", detail: "Check the connection and try again." };
+  }
+  return { title: "This row did not load", detail: message || "Something went wrong on the way." };
+}
+
+function renderError(container, error, retry) {
+  if (!container) return;
+  const { title, detail } = describeError(error);
+  container.innerHTML = `<div class="error-state" role="alert">
+      <p class="error-title">${escapeHtml(title)}</p>
+      <p class="error-detail">${escapeHtml(detail)}</p>
+      <button class="error-retry" type="button" data-retry>Try again</button>
+    </div>`;
+  updateRailControls(container);
+  if (typeof retry !== "function") return;
+  failedLoaders.set(container, retry);
+  container.querySelector("[data-retry]")?.addEventListener("click", (event) => {
+    void runRetry(container, event.currentTarget);
+  });
+}
+
+async function runRetry(container, button) {
+  const retry = failedLoaders.get(container);
+  if (!retry) return;
+  // Dropped first: a retry that fails calls renderError again and puts
+  // a fresh entry back, so a stale one can never pile up.
+  failedLoaders.delete(container);
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Retrying...";
+  }
+  try {
+    await retry();
+  } catch (retryError) {
+    renderError(container, retryError, retry);
+  }
+}
+
+function retryFailedLoaders() {
+  // The map is rebuilt by whatever fails again, so snapshot it first.
+  const pending = [...failedLoaders.entries()];
+  failedLoaders.clear();
+  pending.forEach(([container, retry]) => {
+    failedLoaders.set(container, retry);
+    void runRetry(container, container.querySelector("[data-retry]"));
+  });
 }
 
 function renderGrid(container, items, emptyMessage) {
@@ -1011,6 +1101,7 @@ function renderGrid(container, items, emptyMessage) {
     container.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage)}</div>`;
     return;
   }
+  failedLoaders.delete(container);
   container.innerHTML = items.map(cardTemplate).join("");
   wireCards(container, items);
 }
@@ -1022,6 +1113,7 @@ function renderRail(container, items, emptyMessage) {
     updateRailControls(container);
     return;
   }
+  failedLoaders.delete(container);
   container.innerHTML = items.map(cardTemplate).join("");
   wireCards(container, items);
   attachRailControls(container);
